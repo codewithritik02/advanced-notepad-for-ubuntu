@@ -314,10 +314,13 @@
   color: var(--color-text-secondary);
   line-height: var(--line-height-normal);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Show the note's own line breaks instead of one run-on line */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   margin-bottom: var(--spacing-sm);
 }
 

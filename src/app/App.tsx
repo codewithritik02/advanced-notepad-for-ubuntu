@@ -2049,14 +2049,21 @@ export function App() {
   const noteListItems = useMemo<NoteListItem[]>(() => {
     return filteredNotes.map((n) => {
       // For large notes (100KB-1MB), avoid regex replacement over the full body
-      const snippet = n.content.length > 300 ? n.content.slice(0, 300) : n.content;
+      const snippet = n.content.length > 400 ? n.content.slice(0, 400) : n.content;
       // Markdown notes show their text, not their markup, in the list ("# Title **bold**" -> "Title bold")
-      const readableSnippet = n.format === "md" ? markdownToPlainText(snippet) : snippet;
-      const cleanContent = readableSnippet.replace(/\s+/g, " ").trim();
+      const readableSnippet = n.format === "md" ? markdownToPlainText(snippet, "\n") : snippet;
+      // Keep the note's own line breaks (the card shows them with `white-space: pre-line`), but
+      // squeeze spaces inside a line and cap runs of blank lines so the preview stays compact
+      const cleanContent = readableSnippet
+        .replace(/\r\n?/g, "\n")
+        .replace(/[^\S\n]+/g, " ")
+        .replace(/ ?\n ?/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
       const preview =
         cleanContent.length > 0
-          ? cleanContent.length > 120
-            ? cleanContent.slice(0, 120) + "…"
+          ? cleanContent.length > 240
+            ? cleanContent.slice(0, 240) + "…"
             : cleanContent
           : "No content";
 

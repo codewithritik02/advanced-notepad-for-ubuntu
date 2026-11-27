@@ -28735,7 +28735,8 @@ describe("Markdown note list snippets", () => {
     );
     assert.equal(markdownToPlainText("plain words"), "plain words");
     const app = fs.readFileSync("src/app/App.tsx", "utf8");
-    assert.match(app, /n\.format === "md" \? markdownToPlainText\(snippet\)/);
+    assert.match(app, /n\.format === "md" \? markdownToPlainText\(snippet, "\\n"\)/);
+    assert.ok(markdownToPlainText("# Title\n\n- a\n- b\n", "\n").includes("\n"), "blocks stay on separate lines");
   });
 });
 

@@ -659,7 +659,7 @@ export function parseMarkdown(source: string): MdBlock[] | null {
   return parseBlocksFromLines(lines, 0);
 }
 
-function inlineToPlain(nodes: MdInline[]): string {
+function inlineToPlain(nodes: MdInline[], lineBreak = " "): string {
   return nodes
     .map((n) => {
       switch (n.t) {
@@ -667,38 +667,38 @@ function inlineToPlain(nodes: MdInline[]): string {
         case "code":
           return n.v;
         case "br":
-          return " ";
+          return lineBreak;
         case "image":
         case "attachment":
           return n.alt;
         case "internal":
           return n.label;
         default:
-          return inlineToPlain(n.c);
+          return inlineToPlain(n.c, lineBreak);
       }
     })
     .join("");
 }
 
-function blocksToPlain(blocks: MdBlock[], out: string[]): void {
+function blocksToPlain(blocks: MdBlock[], out: string[], lineBreak = " "): void {
   for (const block of blocks) {
     switch (block.t) {
       case "heading":
       case "paragraph":
-        out.push(inlineToPlain(block.c));
+        out.push(inlineToPlain(block.c, lineBreak));
         break;
       case "code":
         out.push(block.v);
         break;
       case "quote":
-        blocksToPlain(block.c, out);
+        blocksToPlain(block.c, out, lineBreak);
         break;
       case "list":
-        for (const item of block.items) blocksToPlain(item.c, out);
+        for (const item of block.items) blocksToPlain(item.c, out, lineBreak);
         break;
       case "table":
-        out.push(block.head.map(inlineToPlain).join(" "));
-        for (const row of block.rows) out.push(row.map(inlineToPlain).join(" "));
+        out.push(block.head.map((cell) => inlineToPlain(cell, lineBreak)).join(" "));
+        for (const row of block.rows) out.push(row.map((cell) => inlineToPlain(cell, lineBreak)).join(" "));
         break;
       default:
         break;
@@ -710,12 +710,12 @@ function blocksToPlain(blocks: MdBlock[], out: string[]): void {
  * Plain-text version of Markdown (no `#`, `**`, backticks, ...) for note list snippets.
  * Falls back to the original text when the input is too large to parse.
  */
-export function markdownToPlainText(source: string): string {
+export function markdownToPlainText(source: string, separator = " "): string {
   const blocks = parseMarkdown(source);
   if (blocks === null) return source;
   const parts: string[] = [];
-  blocksToPlain(blocks, parts);
-  return parts.join(" ");
+  blocksToPlain(blocks, parts, separator === "\n" ? "\n" : " ");
+  return parts.join(separator);
 }
 
 export type PlainTextPart =
