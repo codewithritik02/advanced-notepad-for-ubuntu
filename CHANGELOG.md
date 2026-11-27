@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.7] - 2026-11-27
+
+### Changed
+- Note previews in the sidebar list keep the note's own line breaks (up to 4 lines) instead of showing one run-on line.
+
+### Fixed
+- The instance lock is now taken before any startup cleanup, and uses an OS file lock instead of a PID/`/proc` check, so a second launch can never delete a running instance's temporary data and a stale PID can't block startup.
+- Decrypted attachment copies are removed when the window closes; the data folder is private (`0700`) on Linux.
+- Saving an externally opened file keeps its permissions, never deletes the existing file on a failed write, and refuses to overwrite changes made to the file by another program.
+
+---
+
 ## [0.1.6] - 2026-11-17
 
 ### Added
