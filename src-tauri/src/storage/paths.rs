@@ -114,12 +114,33 @@ impl StoragePaths {
         std::fs::create_dir_all(self.checkpoints_dir())?;
         std::fs::create_dir_all(self.logs_dir())?;
         std::fs::create_dir_all(&self.config_dir)?;
+        std::fs::create_dir_all(self.decrypted_attachments_dir())?;
+        Self::restrict_to_owner(&self.root);
+        Self::restrict_to_owner(&self.decrypted_attachments_dir());
+        Ok(())
+    }
+
+    /// Removes plaintext attachment copies left from a previous session. Only call at startup,
+    /// after the instance lock is held, because a running instance may still be using them.
+    pub fn wipe_decrypted_attachments(&self) {
         let decrypted_dir = self.decrypted_attachments_dir();
         if decrypted_dir.exists() {
             let _ = std::fs::remove_dir_all(&decrypted_dir);
         }
-        std::fs::create_dir_all(&decrypted_dir)?;
-        Ok(())
+        let _ = std::fs::create_dir_all(&decrypted_dir);
+        Self::restrict_to_owner(&decrypted_dir);
+    }
+
+    /// Makes a directory private to the current user (`0700`) on Unix; no-op elsewhere, where
+    /// per-user profile ACLs already apply.
+    pub fn restrict_to_owner(dir: &Path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+        #[cfg(not(unix))]
+        let _ = dir;
     }
 
     /// Dedicated directory for security audit logs and diagnostics (Phase 12, Task 22).
@@ -300,40 +321,102 @@ impl StoragePaths {
     }
 }
 
-/// Structure managing application single-instance locking via PID tracking (Phase 13, Task 19).
+/// Single-instance guard backed by an exclusive OS file lock.
+///
+/// The lock is released by the OS when the process exits or crashes, so a stale PID file can never
+/// block startup and a reused PID can never be mistaken for a running instance. The PID written
+/// into the file is informational only.
 #[derive(Debug)]
 pub struct AppInstanceLock {
     pub lock_path: PathBuf,
+    file: Option<std::fs::File>,
 }
 
 impl AppInstanceLock {
+    /// Opens (creating if needed) the lock file and takes the exclusive lock without blocking.
     pub fn acquire(paths: &StoragePaths) -> Result<Self, StorageError> {
-        let lock_path = paths.app_instance_lock_file();
-        let current_pid = std::process::id();
+        use std::io::Write;
 
-        if lock_path.exists() {
-            if let Ok(content) = std::fs::read_to_string(&lock_path) {
-                if let Ok(existing_pid) = content.trim().parse::<u32>() {
-                    // Check if existing process is actually running on Linux via /proc
-                    let is_running =
-                        std::path::Path::new(&format!("/proc/{existing_pid}")).exists();
-                    if is_running && existing_pid != current_pid {
-                        return Err(StorageError::Conflict(format!(
-                            "Another instance of Personal Notepad is already running (PID {existing_pid}). Concurrent access blocked."
-                        )));
-                    }
-                }
-            }
+        let lock_path = paths.app_instance_lock_file();
+        if let Some(parent) = lock_path.parent() {
+            std::fs::create_dir_all(parent)?;
         }
 
-        std::fs::write(&lock_path, current_pid.to_string())?;
-        Ok(Self { lock_path })
+        // A previous holder removes the file while still holding the lock; if we locked an
+        // already-unlinked file, another process may create and lock a fresh one, so retry.
+        for _ in 0..5 {
+            let mut file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&lock_path)?;
+
+            match file.try_lock() {
+                Ok(()) => {}
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    let pid = std::fs::read_to_string(&lock_path)
+                        .ok()
+                        .map(|text| text.trim().to_string())
+                        .filter(|text| !text.is_empty());
+                    let detail = pid.map(|p| format!(" (PID {p})")).unwrap_or_default();
+                    return Err(StorageError::Conflict(format!(
+                        "Another instance of Personal Notepad is already running{detail}. Concurrent access blocked."
+                    )));
+                }
+                Err(std::fs::TryLockError::Error(error)) => return Err(StorageError::Io(error)),
+            }
+
+            if !Self::is_same_file(&file, &lock_path) {
+                continue;
+            }
+
+            file.set_len(0)?;
+            file.write_all(std::process::id().to_string().as_bytes())?;
+            let _ = file.flush();
+            return Ok(Self {
+                lock_path,
+                file: Some(file),
+            });
+        }
+
+        Err(StorageError::Conflict(
+            "Could not obtain the application instance lock; another instance is starting."
+                .to_string(),
+        ))
+    }
+
+    /// True when another live process currently holds the lock at `lock_path`.
+    pub fn is_held_by_another_process(lock_path: &Path) -> bool {
+        let Ok(file) = std::fs::OpenOptions::new().read(true).open(lock_path) else {
+            return false;
+        };
+        matches!(
+            file.try_lock_shared(),
+            Err(std::fs::TryLockError::WouldBlock)
+        )
+    }
+
+    #[cfg(unix)]
+    fn is_same_file(file: &std::fs::File, path: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        match (file.metadata(), std::fs::metadata(path)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn is_same_file(_file: &std::fs::File, _path: &Path) -> bool {
+        true
     }
 }
 
 impl Drop for AppInstanceLock {
     fn drop(&mut self) {
+        // Remove the file while still holding the lock, then release it by closing the handle.
         let _ = std::fs::remove_file(&self.lock_path);
+        self.file.take();
     }
 }
 
@@ -478,6 +561,58 @@ mod tests {
             "Lock file must be removed on clean drop"
         );
 
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_second_acquire_blocked_and_stale_pid_file_ignored() {
+        let temp_dir = std::env::temp_dir().join(format!("pn_test_lock2_{}", uuid::Uuid::new_v4()));
+        let paths = StoragePaths::from_root(temp_dir.clone());
+        paths.ensure_directories().unwrap();
+
+        let first = AppInstanceLock::acquire(&paths).unwrap();
+        assert!(AppInstanceLock::is_held_by_another_process(
+            &paths.app_instance_lock_file()
+        ));
+        assert!(matches!(
+            AppInstanceLock::acquire(&paths),
+            Err(StorageError::Conflict(_))
+        ));
+        drop(first);
+
+        // A leftover PID file (even a live PID such as 1) must not block without a lock holder
+        std::fs::write(paths.app_instance_lock_file(), "1").unwrap();
+        assert!(!AppInstanceLock::is_held_by_another_process(
+            &paths.app_instance_lock_file()
+        ));
+        let again = AppInstanceLock::acquire(&paths).expect("stale PID must not block");
+        drop(again);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_ensure_directories_keeps_decrypted_files_until_explicit_wipe() {
+        let temp_dir = std::env::temp_dir().join(format!("pn_test_wipe_{}", uuid::Uuid::new_v4()));
+        let paths = StoragePaths::from_root(temp_dir.clone());
+        paths.ensure_directories().unwrap();
+        let leftover = paths.decrypted_attachments_dir().join("plain.txt");
+        std::fs::write(&leftover, b"x").unwrap();
+
+        paths.ensure_directories().unwrap();
+        assert!(
+            leftover.exists(),
+            "runtime ensure_directories must not wipe"
+        );
+        paths.wipe_decrypted_attachments();
+        assert!(!leftover.exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&paths.root).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+        }
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

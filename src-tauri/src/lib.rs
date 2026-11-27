@@ -77,6 +77,11 @@ pub fn run() {
             // database mutex; SQLite's WAL is recoverable if background work still owns it.
             if let tauri::WindowEvent::Destroyed = event {
                 open_files::remove_socket_file();
+                // Plaintext copies of decrypted attachments must not outlive the session
+                if let Some(paths) = window.try_state::<storage::StoragePaths>() {
+                    let _ = storage::attachment_storage::AttachmentStorage::new((*paths).clone())
+                        .cleanup_decrypted_attachments();
+                }
                 if let Some(db) = window.try_state::<Database>() {
                     match storage::try_checkpoint_database_for_shutdown(&db) {
                         Ok(true) => {}

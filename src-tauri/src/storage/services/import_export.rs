@@ -1590,8 +1590,14 @@ impl ImportExportService {
                     StorageError::Io(e)
                 }
             })?;
+            // Replacing an existing file must not change who can read it: keep its permissions
+            if let Ok(existing) = std::fs::metadata(dest_path) {
+                let _ = file.set_permissions(existing.permissions());
+            }
             let _ = file.sync_all(); // best effort fsync to commit data to disk
         }
+
+        let dest_existed = dest_path.exists();
 
         // Atomically rename temporary file to destination path
         match std::fs::rename(&temp_path, dest_path) {
@@ -1608,8 +1614,9 @@ impl ImportExportService {
                         Ok(())
                     }
                     Err(copy_err) => {
-                        // Crucial: Clean up partially written dest_path so no corrupted destination file remains!
-                        if dest_path.exists() {
+                        // Clean up a partially written *new* destination. A file that already
+                        // existed is the user's own data and must never be deleted here.
+                        if !dest_existed && dest_path.exists() {
                             let _ = std::fs::remove_file(dest_path);
                         }
                         if let Some(28) = copy_err.raw_os_error() {

@@ -42,15 +42,20 @@ pub enum ApplicationLifecycleError {
 pub fn initialize_application_storage(
     paths: StoragePaths,
 ) -> Result<InitializedApplicationStorage, ApplicationLifecycleError> {
+    // The instance lock comes first: everything below deletes temporary data, which must never
+    // happen while another running instance may still be using it.
+    std::fs::create_dir_all(&paths.root)
+        .map_err(|error| ApplicationLifecycleError::PrepareDirectories(error.into()))?;
+    let instance_lock =
+        AppInstanceLock::acquire(&paths).map_err(ApplicationLifecycleError::AcquireInstanceLock)?;
+
     paths
         .ensure_directories()
         .map_err(ApplicationLifecycleError::PrepareDirectories)?;
+    paths.wipe_decrypted_attachments();
     paths
         .cleanup_orphan_temp_files()
         .map_err(ApplicationLifecycleError::CleanupTemporaryWork)?;
-
-    let instance_lock =
-        AppInstanceLock::acquire(&paths).map_err(ApplicationLifecycleError::AcquireInstanceLock)?;
 
     RestoreService::recover_if_interrupted(&paths)
         .map_err(ApplicationLifecycleError::RecoverInterruptedRestore)?;

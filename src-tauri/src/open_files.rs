@@ -410,12 +410,40 @@ fn read_external_text(path: &Path) -> Result<String, String> {
     Ok(validated.text)
 }
 
+/// Modification time of each external file as last read or written by this app, used to refuse a
+/// save that would silently overwrite changes made to the file by another program.
+static KNOWN_MTIMES: std::sync::Mutex<
+    Option<std::collections::HashMap<String, std::time::SystemTime>>,
+> = std::sync::Mutex::new(None);
+
+fn remember_mtime(id: &str, path: &Path) {
+    if let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) {
+        if let Ok(mut guard) = KNOWN_MTIMES.lock() {
+            guard
+                .get_or_insert_with(Default::default)
+                .insert(id.to_string(), modified);
+        }
+    }
+}
+
+fn changed_on_disk(id: &str, path: &Path) -> bool {
+    let known = KNOWN_MTIMES
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().and_then(|map| map.get(id).copied()));
+    match (known, std::fs::metadata(path).and_then(|m| m.modified())) {
+        (Some(known), Ok(current)) => known != current,
+        _ => false,
+    }
+}
+
 /// The document as a note, so the editor can show it like any other note. Read fresh from disk.
 pub fn load_external_note(conn: &Connection, id: &str) -> Result<Option<Note>, String> {
     let Some(doc) = get_external_document(conn, id)? else {
         return Ok(None);
     };
     let content = read_external_text(Path::new(&doc.path))?;
+    remember_mtime(&doc.id, Path::new(&doc.path));
     Ok(Some(external_note(&doc, content)))
 }
 
@@ -445,6 +473,12 @@ pub fn save_external_note(conn: &Connection, id: &str, content: &str) -> Result<
     let doc = get_external_document(conn, id)?
         .ok_or_else(|| "This document is no longer open.".to_string())?;
     let path = PathBuf::from(&doc.path);
+    if changed_on_disk(&doc.id, &path) {
+        return Err(
+            "The file was changed by another program since it was opened, so saving would overwrite those changes. Copy your text, close the document and reopen the file."
+                .to_string(),
+        );
+    }
     let existing = std::fs::read(&path).map_err(|_| {
         "The file was moved or deleted, so it cannot be saved. Close it and reopen the file."
             .to_string()
@@ -464,6 +498,7 @@ pub fn save_external_note(conn: &Connection, id: &str, content: &str) -> Result<
     }
     ImportExportService::write_file_atomically(&path, &bytes)
         .map_err(|error| format!("Could not save the file: {error}"))?;
+    remember_mtime(&doc.id, &path);
     Ok(external_note(&doc, normalized))
 }
 
@@ -586,13 +621,8 @@ pub fn decode_message(message: &str) -> Vec<PathBuf> {
 pub fn forward_launch(data_dir: &Path, paths: &[PathBuf]) -> bool {
     let lock =
         crate::storage::StoragePaths::from_root(data_dir.to_path_buf()).app_instance_lock_file();
-    let Some(running_pid) = std::fs::read_to_string(lock)
-        .ok()
-        .and_then(|text| text.trim().parse::<u32>().ok())
-    else {
-        return false;
-    };
-    if running_pid == std::process::id() || !Path::new(&format!("/proc/{running_pid}")).exists() {
+    // A live instance holds an exclusive OS lock on this file (released automatically on crash)
+    if !crate::storage::paths::AppInstanceLock::is_held_by_another_process(&lock) {
         return false;
     }
     // The running instance may still be starting up and not listening yet: retry briefly
@@ -1017,5 +1047,48 @@ mod tests {
             config.contains(&format!("\"identifier\": \"{APP_IDENTIFIER}\"")),
             "APP_IDENTIFIER must equal the identifier in tauri.conf.json"
         );
+    }
+
+    #[test]
+    fn save_refuses_to_overwrite_external_changes() {
+        let dir =
+            std::env::temp_dir().join(format!("personal-notepad-test-ext-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.md");
+        fs::write(&file, "one").unwrap();
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let canonical = fs::canonicalize(&file).unwrap();
+        let doc = register_external(&conn, &canonical).unwrap();
+        load_external_note(&conn, &doc.id).unwrap().unwrap();
+
+        // Another program edits the file (ensure a different mtime)
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        fs::write(&file, "two").unwrap();
+        assert!(save_external_note(&conn, &doc.id, "mine").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "two");
+
+        // After reloading, saving works again
+        load_external_note(&conn, &doc.id).unwrap().unwrap();
+        save_external_note(&conn, &doc.id, "mine").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_keeps_file_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("personal-notepad-test-perm-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("private.md");
+        fs::write(&file, "secret").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+
+        ImportExportService::write_file_atomically(&file, b"new").unwrap();
+        let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

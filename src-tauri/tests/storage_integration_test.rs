@@ -17625,10 +17625,6 @@ fn test_phase13_task_19_harden_startup_shutdown_and_application_lifecycle() {
     let lock1 = AppInstanceLock::acquire(&env.paths).expect("First instance acquires lock");
     assert!(env.paths.app_instance_lock_file().exists());
 
-    // Write a dummy foreign PID that is running (e.g. PID 1 or parent init process)
-    let foreign_pid = 1; // PID 1 is always running on Linux
-    std::fs::write(env.paths.app_instance_lock_file(), foreign_pid.to_string()).unwrap();
-
     // Second instance attempting to acquire will detect running instance and block
     let lock2_res = AppInstanceLock::acquire(&env.paths);
     assert!(
@@ -17639,7 +17635,10 @@ fn test_phase13_task_19_harden_startup_shutdown_and_application_lifecycle() {
 
     // Drop first lock / clean up lock file
     drop(lock1);
-    let _ = std::fs::remove_file(env.paths.app_instance_lock_file());
+    assert!(!env.paths.app_instance_lock_file().exists());
+
+    // A stale PID file without a lock holder (crashed instance, reused PID) never blocks startup
+    std::fs::write(env.paths.app_instance_lock_file(), "1").unwrap();
 
     // Subsequent launch can acquire cleanly
     let lock3 = AppInstanceLock::acquire(&env.paths).expect("Acquire lock after clean release");
