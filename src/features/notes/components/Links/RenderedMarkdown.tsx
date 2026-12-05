@@ -25,6 +25,28 @@ async function openExternal(href: string): Promise<void> {
   }
 }
 
+/** Wraps already rendered children in the element for a `<mark>`, `<u>` or `<span style>` node. */
+export function wrapFormatted(
+  node: Extract<MdInline, { t: "fmt" }>,
+  children: React.ReactNode,
+  key: string,
+): React.ReactNode {
+  if (node.tag === "u") return <u key={key}>{children}</u>;
+  const style: React.CSSProperties = {};
+  if (node.color) style.color = node.color;
+  if (node.bg) style.backgroundColor = node.bg;
+  if (node.size) style.fontSize = node.size;
+  return node.tag === "mark" ? (
+    <mark key={key} className="md-mark" style={style}>
+      {children}
+    </mark>
+  ) : (
+    <span key={key} style={style}>
+      {children}
+    </span>
+  );
+}
+
 type ZoomImage = { id: string; alt: string };
 type OpenImage = (image: ZoomImage) => void;
 
@@ -53,6 +75,8 @@ function renderInline(
         return <em key={key}>{renderInline(node.c, onActivateLink, key, onOpenImage)}</em>;
       case "del":
         return <del key={key}>{renderInline(node.c, onActivateLink, key, onOpenImage)}</del>;
+      case "fmt":
+        return wrapFormatted(node, renderInline(node.c, onActivateLink, key, onOpenImage), key);
       case "attachment":
         return (
           <AttachmentImage

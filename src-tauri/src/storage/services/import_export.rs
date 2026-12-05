@@ -320,12 +320,22 @@ impl ImportExportService {
         let mut file = File::open(path).map_err(|e| {
             ImportExportError::CannotReadFile(format!("Cannot open file '{}': {e}", path.display()))
         })?;
-        file.read_to_end(&mut raw_bytes).map_err(|e| {
-            ImportExportError::CannotReadFile(format!(
-                "Cannot read bytes from '{}': {e}",
-                path.display()
-            ))
-        })?;
+        // The size above came from metadata; a file that is still growing (a log) must not be read past the cap.
+        (&mut file)
+            .take(MAX_INDIVIDUAL_FILE_SIZE + 1)
+            .read_to_end(&mut raw_bytes)
+            .map_err(|e| {
+                ImportExportError::CannotReadFile(format!(
+                    "Cannot read bytes from '{}': {e}",
+                    path.display()
+                ))
+            })?;
+        if raw_bytes.len() as u64 > MAX_INDIVIDUAL_FILE_SIZE {
+            return Err(ImportExportError::FileTooLarge {
+                size_bytes: raw_bytes.len() as u64,
+                max_bytes: MAX_INDIVIDUAL_FILE_SIZE,
+            });
+        }
 
         // Empty file handling
         if raw_bytes.is_empty() {

@@ -1,4 +1,7 @@
 import "./editor-history.test.mjs";
+import "./inline-format.test.mjs";
+import "./find-in-note.test.mjs";
+import "./robustness.test.mjs";
 import test, { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -15519,12 +15522,18 @@ describe("Phase 9 - Task 7: Link Insertion Entry Point Tests", () => {
       "utf8"
     );
 
-    assert.ok(editorContent.includes("aria-label=\"Insert link\""), "Must have aria-label for accessibility");
-    assert.ok(editorContent.includes("title=\"Insert link (Ctrl+K)\""), "Must have keyboard shortcut in tooltip");
-    assert.ok(editorContent.includes("disabled={isReadOnly || !noteId || isExternal}"), "Must be disabled when read-only, external or no note loaded");
-    assert.ok(editorContent.includes("<LinkIcon />"), "Must render LinkIcon inside button");
-    assert.ok(editorContent.includes("onMouseDown={(e) => {"), "Must have onMouseDown to preserve textarea selection");
-    assert.ok(editorContent.includes("e.preventDefault()"), "Must preventDefault on mouse down to retain focus/selection");
+    const linkTool = fs.readFileSync(
+      new URL("../src/features/notes/components/Editor/LinkTool.tsx", import.meta.url),
+      "utf8"
+    );
+
+    // The toolbar link button inserts a web link; note-to-note links live in the Linked from section.
+    assert.ok(linkTool.includes("aria-label=\"Insert link\""), "Must have aria-label for accessibility");
+    assert.ok(linkTool.includes("title=\"Insert link (Ctrl+K)\""), "Must have keyboard shortcut in tooltip");
+    assert.ok(linkTool.includes("disabled={!enabled}"), "Must be disabled when not editable");
+    assert.ok(linkTool.includes("onMouseDown={(e) => e.preventDefault()}"), "Must keep the textarea selection on mouse down");
+    assert.ok(editorContent.includes("<LinkTool"), "NoteEditor must render the link tool");
+    assert.ok(editorContent.includes("enabled={!isReadOnly && !!noteId && !isExternal"), "Must be disabled when read-only, external or no note loaded");
   });
 
   it("verifies Ctrl+K and Cmd+K keyboard shortcut handler in NoteEditor.tsx", async () => {
@@ -15538,7 +15547,8 @@ describe("Phase 9 - Task 7: Link Insertion Entry Point Tests", () => {
     );
 
     assert.ok(editorContent.includes('(e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k"'), "Must handle both Ctrl+K and Cmd+K");
-    assert.ok(editorContent.includes("handleOpenLinkPicker();"), "Must invoke handleOpenLinkPicker upon shortcut");
+    assert.ok(editorContent.includes('"notepad:insert-link"'), "Ctrl+K must open the web link panel");
+    assert.ok(editorContent.includes("if (e.shiftKey) handleOpenLinkPicker();"), "Ctrl+Shift+K must still link to another note");
   });
 
   it("verifies note switch invalidation safety in NoteEditor.tsx", async () => {
@@ -28735,7 +28745,7 @@ describe("Markdown note list snippets", () => {
     );
     assert.equal(markdownToPlainText("plain words"), "plain words");
     const app = fs.readFileSync("src/app/App.tsx", "utf8");
-    assert.match(app, /n\.format === "md" \? markdownToPlainText\(snippet, "\\n"\)/);
+    assert.match(app, /n\.format === "md"\s*\? markdownToPlainText\(stripFormatMarkup\(snippet, "md"\), "\\n"\)/);
     assert.ok(markdownToPlainText("# Title\n\n- a\n- b\n", "\n").includes("\n"), "blocks stay on separate lines");
   });
 });
@@ -28777,11 +28787,14 @@ describe("Editor toolbar and note details panel layout", () => {
     return src.slice(start, src.indexOf("}", start));
   };
 
-  it("lets the toolbar wrap in narrow editors instead of clipping or overlapping buttons", () => {
+  it("splits the toolbar into global and editing rows that still wrap in narrow editors", () => {
     const toolbar = rule(css(), ".editor-toolbar");
-    assert.match(toolbar, /flex-wrap:\s*wrap/);
-    assert.ok(!/\n\s*height:\s*38px/.test(toolbar), "fixed height would clip a wrapped second row");
-    assert.match(css(), /\.editor-toolbar > \*,\s*\.toolbar-group > \* \{\s*flex-shrink:\s*0/);
+    assert.match(toolbar, /flex-direction:\s*column/);
+    assert.ok(!/\n\s*height:\s*38px/.test(toolbar), "fixed height would clip a wrapped row");
+    assert.match(rule(css(), ".editor-toolbar-row"), /flex-wrap:\s*wrap/);
+    assert.match(css(), /\.editor-toolbar-row > \*,\s*\.toolbar-group > \* \{\s*flex-shrink:\s*0/);
+    const src = fs.readFileSync("src/features/notes/components/Editor/NoteEditor.tsx", "utf8");
+    assert.ok(src.indexOf("editor-toolbar-row-global") < src.indexOf("editor-toolbar-row-tools"), "global actions sit above the editing tools");
   });
 
   it("keeps the Save button a stable size and free of opacity transitions", () => {

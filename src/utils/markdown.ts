@@ -17,6 +17,7 @@ export type MdInline =
   | { t: "strong"; c: MdInline[] }
   | { t: "em"; c: MdInline[] }
   | { t: "del"; c: MdInline[] }
+  | { t: "fmt"; tag: "mark" | "span" | "u"; color?: string; bg?: string; size?: string; c: MdInline[] }
   | { t: "link"; href: string; c: MdInline[] }
   | { t: "internal"; id: string; label: string }
   | { t: "image"; alt: string }
@@ -46,6 +47,17 @@ export const MAX_MARKDOWN_CHARS = 500_000;
 const MAX_INLINE_CHARS = 20_000;
 const MAX_NESTING = 8;
 const MAX_LABEL_SCAN = 2_000;
+/**
+ * Work budget for the "find the closing delimiter" scans of one inline parse. Every unclosed `*`, `_`, `~~`,
+ * `[` or `<u>` would otherwise rescan to the end of the text (quadratic: a 500 KB note could freeze the preview
+ * for over a minute). Normal text needs a small fraction of it; once it runs out, the rest stays literal.
+ */
+const SCAN_BUDGET_PER_CHAR = 20;
+const MIN_SCAN_BUDGET = 100_000;
+let scanBudget = Infinity;
+function resetScanBudget(length: number): void {
+  scanBudget = Math.max(MIN_SCAN_BUDGET, length * SCAN_BUDGET_PER_CHAR);
+}
 const INTERNAL_PREFIX = "notepad://note/";
 export const ATTACHMENT_URI_PREFIX = "notepad://attachment/";
 const MIN_IMAGE_WIDTH = 40;
@@ -105,6 +117,7 @@ function findClosingBracket(src: string, open: number): number {
   // Link/image labels are short; a bounded window keeps unmatched "[" runs from going quadratic.
   const limit = Math.min(src.length, open + MAX_LABEL_SCAN);
   for (let i = open; i < limit; i++) {
+    if (--scanBudget < 0) return -1;
     const ch = src[i];
     if (ch === "\\") {
       i++;
@@ -186,10 +199,125 @@ function plainText(nodes: MdInline[]): string {
     .join("");
 }
 
+// Inline formatting tags. Only this tiny allowlist is understood - everything else stays text.
+const FMT_OPEN_RE = /^<(mark|span|u|del|s|b|strong|i|em|code)(?:\s+style\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'))?\s*>/i;
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const FONT_SIZE_RE = /^(\d(?:\.\d{1,2})?)em$/i;
+
+interface FmtStyle {
+  color?: string;
+  bg?: string;
+  size?: string;
+}
+
+/** Parses an allowlisted `style="..."` value; returns null when anything unknown/unsafe appears. */
+function parseFmtStyle(raw: string): FmtStyle | null {
+  const out: FmtStyle = {};
+  for (const decl of raw.split(";")) {
+    if (!decl.trim()) continue;
+    const colon = decl.indexOf(":");
+    if (colon === -1) return null;
+    const prop = decl.slice(0, colon).trim().toLowerCase();
+    const value = decl.slice(colon + 1).trim().toLowerCase();
+    if (prop === "color" && HEX_COLOR_RE.test(value)) out.color = value;
+    else if ((prop === "background-color" || prop === "background") && HEX_COLOR_RE.test(value)) out.bg = value;
+    else if (prop === "font-size") {
+      const m = FONT_SIZE_RE.exec(value);
+      const n = m ? parseFloat(m[1]) : NaN;
+      if (!(n >= 0.5 && n <= 3)) return null;
+      out.size = `${n}em`;
+    } else return null;
+  }
+  return out;
+}
+
+/** Finds the matching `</tag>` for an already opened `<tag>` (same-name tags may nest). */
+function findClosingTag(src: string, tag: string, from: number): { index: number; length: number } | null {
+  const re = new RegExp(`<(/?)${tag}(?:\\s[^<>]*)?>`, "gi");
+  re.lastIndex = from;
+  let depth = 1;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src))) {
+    if ((scanBudget -= 8) < 0) return null;
+    if (m[1]) {
+      depth--;
+      if (depth === 0) return { index: m.index, length: m[0].length };
+    } else depth++;
+  }
+  return null;
+}
+
+/** Parses a complete `<tag>...</tag>` formatting element starting at `i`, or returns null. */
+function tryParseFmtTag(
+  src: string,
+  i: number,
+  parseInner: (inner: string) => MdInline[],
+  /** `<b>`, `<i>`, `<code>`: only plain-text notes, Markdown notes have their own syntax for these. */
+  allowTextTags = false,
+): { node: MdInline; end: number } | null {
+  const open = FMT_OPEN_RE.exec(src.slice(i, i + 300));
+  if (!open) return null;
+  const tag = open[1].toLowerCase();
+  const textTag = tag === "b" || tag === "strong" || tag === "i" || tag === "em" || tag === "code";
+  if (textTag && !allowTextTags) return null;
+  const styleRaw = open[2] ?? open[3];
+  const style = styleRaw === undefined ? {} : parseFmtStyle(styleRaw);
+  if (!style) return null;
+  if (tag !== "mark" && tag !== "span" && styleRaw !== undefined) return null;
+  if (tag === "span" && Object.keys(style).length === 0) return null;
+  const close = findClosingTag(src, tag, i + open[0].length);
+  if (!close) return null;
+  const inner = src.slice(i + open[0].length, close.index);
+  if (!inner.trim()) return null;
+  if (tag === "code") return { node: { t: "code", v: inner }, end: close.index + close.length };
+  const children = parseInner(inner);
+  const node: MdInline =
+    tag === "del" || tag === "s"
+      ? { t: "del", c: children }
+      : tag === "b" || tag === "strong"
+        ? { t: "strong", c: children }
+        : tag === "i" || tag === "em"
+          ? { t: "em", c: children }
+          : { t: "fmt", tag: tag as "mark" | "span" | "u", ...style, c: children };
+  return { node, end: close.index + close.length };
+}
+
+/** Plain-text notes: understands only the formatting tags above, everything else stays as typed. */
+const MAX_FORMAT_ONLY_CHARS = 400_000;
+export function parseFormatOnly(src: string, depth = 0): MdInline[] {
+  const out: MdInline[] = [];
+  if (src.length > MAX_FORMAT_ONLY_CHARS || depth > MAX_NESTING || !src.includes("<")) {
+    if (src) out.push({ t: "text", v: src });
+    return out;
+  }
+  if (depth === 0) resetScanBudget(src.length);
+  let i = 0;
+  let textStart = 0;
+  while ((i = src.indexOf("<", i)) !== -1) {
+    const fmt = tryParseFmtTag(src, i, (inner) => parseFormatOnly(inner, depth + 1), true);
+    if (!fmt) {
+      i++;
+      continue;
+    }
+    if (i > textStart) pushText(out, src.slice(textStart, i));
+    out.push(fmt.node);
+    i = fmt.end;
+    textStart = i;
+  }
+  if (textStart < src.length) pushText(out, src.slice(textStart));
+  return out;
+}
+
+/** Plain text of a plain-text note with its formatting tags removed (for list snippets). */
+export function stripFormatTags(src: string): string {
+  return inlineToPlain(parseFormatOnly(src), "\n");
+}
+
 /** Finds a closing emphasis delimiter run `delim` after `from` that can close an opener. */
 function findCloser(src: string, delim: string, from: number): number {
   let i = from;
   while (i < src.length) {
+    if (--scanBudget < 0) return -1;
     const ch = src[i];
     if (ch === "\\") {
       i += 2;
@@ -224,6 +352,7 @@ function findCloser(src: string, delim: string, from: number): number {
 
 export function parseInline(src: string): MdInline[] {
   if (src.length > MAX_INLINE_CHARS) return [{ t: "text", v: src }];
+  resetScanBudget(src.length);
   return parseInlineRange(src, 0);
 }
 
@@ -364,6 +493,18 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
         flush(i);
         out.push({ t: "link", href: m[1], c: [{ t: "text", v: m[1] }] });
         i += m[0].length;
+        textStart = i;
+        continue;
+      }
+    }
+
+    // Inline formatting tags: <mark>, <u>, <del>, <s>, <span style="color/font-size">
+    if (ch === "<") {
+      const fmt = tryParseFmtTag(src, i, (inner) => parseInlineRange(inner, depth + 1));
+      if (fmt) {
+        flush(i);
+        out.push(fmt.node);
+        i = fmt.end;
         textStart = i;
         continue;
       }
@@ -750,4 +891,15 @@ export function splitAttachmentImages(text: string): PlainTextPart[] {
   if (last < text.length) parts.push({ type: "text", text: text.slice(last) });
 
   return parts;
+}
+
+const MD_FORMAT_TAG_RE = /<\/?(?:mark|span|u|del|s)\b[^<>]*>?/gi;
+const TXT_FORMAT_TAG_RE = /<\/?(?:mark|span|u|del|s|b|strong|i|em|code)\b[^<>]*>?/gi;
+
+/**
+ * Removes formatting tags from a list snippet, including a tag cut in half where the snippet was
+ * truncated (`<mark style="back`) and tags whose partner was cut off.
+ */
+export function stripFormatMarkup(src: string, format: "md" | "txt"): string {
+  return src.replace(format === "md" ? MD_FORMAT_TAG_RE : TXT_FORMAT_TAG_RE, "");
 }

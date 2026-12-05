@@ -13,7 +13,7 @@ import { useOpenFiles } from "../hooks/useOpenFiles";
 import "./App.css";
 import { useRecentNotes } from "../hooks/useRecentNotes";
 import type { OpenFilesReport } from "../services/storage/openFiles";
-import { markdownToPlainText } from "../utils/markdown";
+import { markdownToPlainText, stripFormatMarkup } from "../utils/markdown";
 import { useKeyboardShortcuts } from "../hooks/useKeyboardShortcuts";
 import {
   storageService,
@@ -2051,7 +2051,10 @@ export function App() {
       // For large notes (100KB-1MB), avoid regex replacement over the full body
       const snippet = n.content.length > 400 ? n.content.slice(0, 400) : n.content;
       // Markdown notes show their text, not their markup, in the list ("# Title **bold**" -> "Title bold")
-      const readableSnippet = n.format === "md" ? markdownToPlainText(snippet, "\n") : snippet;
+      const readableSnippet =
+        n.format === "md"
+          ? markdownToPlainText(stripFormatMarkup(snippet, "md"), "\n")
+          : stripFormatMarkup(snippet, "txt");
       // Keep the note's own line breaks (the card shows them with `white-space: pre-line`), but
       // squeeze spaces inside a line and cap runs of blank lines so the preview stays compact
       const cleanContent = readableSnippet

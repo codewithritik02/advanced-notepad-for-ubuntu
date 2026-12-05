@@ -4,6 +4,7 @@ import { storageService, Tag } from "../../../../services/storage";
 import { TagPicker } from "../../../tags";
 import { AttachmentList, InsertImagePanel, useAttachments } from "../../../attachments";
 import type { Attachment } from "../../../../services/storage/types";
+import { validateNoteContent } from "../../../../services/storage/limits";
 import { NoteMetadataPanel } from "./NoteMetadataPanel";
 import { NotePickerModal } from "../NotePicker";
 import { insertInternalLinkIntoContent, parseInternalLinks } from "../../../../utils/linkParser";
@@ -16,6 +17,19 @@ import { logger } from "../../../../utils/logger";
 import { isExternalId } from "../../../../utils/externalDocuments";
 import { closeAfterPendingWrites } from "../../services/closeGuard";
 import { EditHistory, historyShortcut, type HistoryAction } from "../../utils/editHistory";
+import {
+  applyInlineFormat,
+  applyLineFormat,
+  HIGHLIGHT_COLORS,
+  type InlineFormat,
+  type InlineFormatResult,
+  type LineFormat,
+} from "../../utils/inlineFormat";
+import { BasicFormatTools, BlockFormatTools, FormatTools } from "./FormatTools";
+import { FindBar } from "./FindBar";
+import { LinkTool } from "./LinkTool";
+import { insertWebLink } from "../../utils/webLink";
+import type { FindMatch } from "../../utils/findInNote";
 import "./EditorPlaceholder.css";
 
 export interface NoteEditorProps {
@@ -55,6 +69,12 @@ export interface NoteEditorProps {
 }
 
 // Inline lightweight SVG icons for editor toolbar
+const SearchIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <circle cx="11" cy="11" r="7" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+  </svg>
+);
 const LinkIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
@@ -132,45 +152,6 @@ const SaveIcon = () => (
 const FolderMoveIcon = () => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-  </svg>
-);
-
-const BoldIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z" />
-    <path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z" />
-  </svg>
-);
-
-const ItalicIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <line x1="19" y1="4" x2="10" y2="4" />
-    <line x1="14" y1="20" x2="5" y2="20" />
-    <line x1="15" y1="4" x2="9" y2="20" />
-  </svg>
-);
-
-const HeadingIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M6 12h12M4 4v16M20 4v16" />
-  </svg>
-);
-
-const ListIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <line x1="8" y1="6" x2="21" y2="6" />
-    <line x1="8" y1="12" x2="21" y2="12" />
-    <line x1="8" y1="18" x2="21" y2="18" />
-    <line x1="3" y1="6" x2="3.01" y2="6" />
-    <line x1="3" y1="12" x2="3.01" y2="12" />
-    <line x1="3" y1="18" x2="3.01" y2="18" />
-  </svg>
-);
-
-const CodeIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="16 18 22 12 16 6" />
-    <polyline points="8 6 2 12 8 18" />
   </svg>
 );
 
@@ -263,6 +244,9 @@ function countWords(text: string): number {
   }
   return count;
 }
+
+/** Thrown before saving when the note is over the storage size limit. */
+class NoteTooLargeError extends Error {}
 
 export const NoteEditor: React.FC<NoteEditorProps> = ({
   noteId,
@@ -758,6 +742,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       const persistedTitle = dataToSave.title.trim() ? dataToSave.title : "Untitled Note";
 
       try {
+        // Over the size limit the backend would reject it anyway; say so instead of a vague failure.
+        const sizeError = validateNoteContent(dataToSave.content);
+        if (sizeError) throw new NoteTooLargeError(sizeError);
         let updated: Note;
         if (onSaveNote) {
           await onSaveNote(targetNoteId, persistedTitle, dataToSave.content, dataToSave.format);
@@ -803,7 +790,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         if (activeFetchIdRef.current === targetNoteId) {
           setIsDirty(true);
           setSaveError(
-            "Unable to save changes. Your changes are still available locally in the editor."
+            err instanceof NoteTooLargeError
+              ? `${err.message} Delete some text to save again; your text is still in the editor.`
+              : "Unable to save changes. Your changes are still available locally in the editor."
           );
         }
         logger.error("Failed to execute save for note", err, { noteId: targetNoteId, revision: rev });
@@ -943,8 +932,111 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     if (noteId) scheduleAutosave(noteId);
   };
 
+  const [hasTextSelection, setHasTextSelection] = useState(false);
+
+  // ---- Find / replace inside this note (Ctrl/Cmd + F) ---------------------------------------
+  const [isFindOpen, setIsFindOpen] = useState(false);
+  const [findSeed, setFindSeed] = useState("");
+  const [findHighlight, setFindHighlight] = useState<{ matches: FindMatch[]; active: number } | null>(null);
+  const bodyWrapRef = useRef<HTMLDivElement>(null);
+
+  const openFind = useCallback(() => {
+    if (!noteId) return;
+    const ta = contentRef.current;
+    const picked = ta && ta.selectionStart !== ta.selectionEnd ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : "";
+    setFindSeed(picked.includes("\n") || picked.length > 200 ? "" : picked);
+    setIsFindOpen(true);
+  }, [noteId]);
+
+  const closeFind = useCallback(() => {
+    setIsFindOpen(false);
+    setFindHighlight(null);
+    requestAnimationFrame(() => contentRef.current?.focus({ preventScroll: true }));
+  }, []);
+
+  // Capture phase so Ctrl+F searches inside the open note instead of the global note search.
+  useEffect(() => {
+    if (!noteId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        e.stopPropagation();
+        openFind();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [noteId, openFind]);
+
+  useEffect(() => {
+    setIsFindOpen(false);
+    setFindHighlight(null);
+  }, [noteId]);
+
+  const handleFindHighlight = useCallback((matches: FindMatch[] | null, active: number) => {
+    setFindHighlight(matches ? { matches, active } : null);
+  }, []);
+
+  const handleFindReveal = useCallback((start: number) => {
+    const ta = contentRef.current;
+    const area = scrollAreaRef.current;
+    if (!ta || !area) return;
+    // Measure where `start` lands by laying the preceding text out in a hidden copy of the textarea.
+    const cs = window.getComputedStyle(ta);
+    const mirror = document.createElement("div");
+    mirror.style.cssText =
+      "position:absolute;visibility:hidden;top:0;left:-9999px;white-space:pre-wrap;word-break:break-word;" +
+      `width:${ta.clientWidth}px;font:${cs.font};letter-spacing:${cs.letterSpacing};line-height:${cs.lineHeight};tab-size:${cs.tabSize}`;
+    mirror.textContent = ta.value.slice(0, start);
+    const marker = document.createElement("span");
+    marker.textContent = "\u200b";
+    mirror.appendChild(marker);
+    document.body.appendChild(mirror);
+    const offsetTop = marker.offsetTop;
+    document.body.removeChild(mirror);
+    const taTop = ta.getBoundingClientRect().top - area.getBoundingClientRect().top + area.scrollTop;
+    const target = taTop + offsetTop;
+    if (target < area.scrollTop + 24 || target > area.scrollTop + area.clientHeight - 48) {
+      area.scrollTo({ top: Math.max(0, target - area.clientHeight / 3) });
+    }
+  }, []);
+
+  const handleFindReplace = useCallback(
+    (next: string, cursor: number) => {
+      if (!noteId) return;
+      latestDataRef.current.content = next;
+      isDirtyRef.current = true;
+      setContent(next);
+      updateDirtyState(title, next, format);
+      scheduleAutosave(noteId);
+      void cursor;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [noteId, title, format],
+  );
+
+  const findBackdrop = useMemo(() => {
+    if (!findHighlight || findHighlight.matches.length === 0) return null;
+    const parts: React.ReactNode[] = [];
+    let last = 0;
+    findHighlight.matches.forEach((m, i) => {
+      parts.push(content.slice(last, m.start));
+      parts.push(
+        <mark key={i} className={i === findHighlight.active ? "is-active" : undefined}>
+          {content.slice(m.start, m.end)}
+        </mark>,
+      );
+      last = m.end;
+    });
+    parts.push(content.slice(last));
+    return parts;
+  }, [findHighlight, content]);
+
   const handleRecordSelection = useCallback(() => {
     cursorTouchedRef.current = true;
+    if (contentRef.current) {
+      setHasTextSelection(contentRef.current.selectionStart !== contentRef.current.selectionEnd);
+    }
     if (noteId && contentRef.current) {
       const existing = sessionViewCache.get(noteId) || { cursorStart: 0, cursorEnd: 0, scrollTop: 0 };
       sessionViewCache.set(noteId, {
@@ -1040,6 +1132,68 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     },
     [noteId, isReadOnly, title, format, scheduleAutosave, handleRecordSelection]
   );
+
+  // Strikethrough / underline / highlighter / colour / size on the selected text (Markdown and plain text).
+  const canFormatText = !isReadOnly && !!noteId && viewMode === "edit";
+  // Web link over the selected text, from the toolbar link panel.
+  const linkSelectionRef = useRef({ start: 0, end: 0 });
+  const getLinkSelectedText = () => {
+    const ta = contentRef.current;
+    linkSelectionRef.current = ta
+      ? { start: ta.selectionStart, end: ta.selectionEnd }
+      : { start: latestDataRef.current.content.length, end: latestDataRef.current.content.length };
+    const { start, end } = linkSelectionRef.current;
+    return latestDataRef.current.content.slice(start, end).trim();
+  };
+  const handleInsertWebLink = (url: string, text: string) => {
+    const { start, end } = linkSelectionRef.current;
+    commitFormatResult(insertWebLink(latestDataRef.current.content, start, end, url, text, format));
+  };
+
+  const handleApplyFormat = (inlineFormat: InlineFormat) => {
+    const textarea = contentRef.current;
+    if (!canFormatText || !textarea) return;
+    commitFormatResult(
+      applyInlineFormat(
+        latestDataRef.current.content,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+        inlineFormat,
+        format,
+      ),
+    );
+  };
+
+  // Heading, lists, checklist and quote work on the cursor line(s), with or without a selection.
+  const handleApplyLineFormat = (lineFormat: LineFormat) => {
+    const textarea = contentRef.current;
+    if (!canFormatText || !textarea) return;
+    commitFormatResult(
+      applyLineFormat(
+        latestDataRef.current.content,
+        textarea.selectionStart,
+        textarea.selectionEnd,
+        lineFormat,
+        format,
+      ),
+    );
+  };
+
+  const commitFormatResult = (result: InlineFormatResult | null) => {
+    if (!result || !noteId) return;
+    latestDataRef.current.content = result.content;
+    isDirtyRef.current = true;
+    setContent(result.content);
+    updateDirtyState(title, result.content, format);
+    scheduleAutosave(noteId);
+    const sourceNoteId = noteId;
+    requestAnimationFrame(() => {
+      if (activeFetchIdRef.current !== sourceNoteId || !contentRef.current) return;
+      contentRef.current.focus({ preventScroll: true });
+      contentRef.current.setSelectionRange(result.selectionStart, result.selectionEnd);
+      handleRecordSelection();
+    });
+  };
 
   const handleCloseLinkPicker = useCallback(() => {
     setIsLinkPickerOpen(false);
@@ -1210,12 +1364,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       return;
     }
 
-    // Insert Link shortcut (Ctrl/Cmd + K)
+    // Insert web link (Ctrl/Cmd + K); Ctrl/Cmd + Shift + K links to another note.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       e.stopPropagation();
       if (!isReadOnly && noteId) {
-        handleOpenLinkPicker();
+        if (e.shiftKey) handleOpenLinkPicker();
+        else window.dispatchEvent(new Event("notepad:insert-link"));
       }
       return;
     }
@@ -1229,6 +1384,30 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       e.stopPropagation();
       handleToggleViewMode();
       return;
+    }
+
+    // Formatting shortcuts: Ctrl/Cmd + B / I / U, and with Shift: X strikethrough, H highlighter,
+    // C code, 7 numbered list, 8 bullet list.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const key = e.key.toLowerCase();
+      let inline: InlineFormat | null = null;
+      let line: LineFormat | null = null;
+      if (!e.shiftKey) {
+        if (key === "b") inline = { kind: "bold" };
+        else if (key === "i") inline = { kind: "italic" };
+        else if (key === "u") inline = { kind: "u" };
+      } else if (key === "x") inline = { kind: "del" };
+      else if (key === "h") inline = { kind: "highlight", color: HIGHLIGHT_COLORS[0].value };
+      else if (e.code === "KeyC") inline = { kind: "code" };
+      else if (e.code === "Digit8") line = { kind: "list" };
+      else if (e.code === "Digit7") line = { kind: "numbered" };
+      if (inline || line) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (inline) handleApplyFormat(inline);
+        else if (line) handleApplyLineFormat(line);
+        return;
+      }
     }
 
     if (isReadOnly) return;
@@ -1540,106 +1719,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
       {/* Editor Toolbar */}
       <div className="editor-toolbar" role="toolbar" aria-label="Formatting toolbar">
-        <div className="toolbar-group">
-          <button
-            type="button"
-            className="toolbar-btn"
-            title="Undo (Ctrl+Z)"
-            aria-label="Undo"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applyHistory("undo")}
-            disabled={isReadOnly || (historyField === "content" && viewMode !== "edit") || !(historyField === "title" ? titleHistory.current : contentHistory.current).canUndo}
-          >
-            <UndoIcon />
-          </button>
-          <button
-            type="button"
-            className="toolbar-btn"
-            title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
-            aria-label="Redo"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applyHistory("redo")}
-            disabled={isReadOnly || (historyField === "content" && viewMode !== "edit") || !(historyField === "title" ? titleHistory.current : contentHistory.current).canRedo}
-          >
-            <RedoIcon />
-          </button>
-        </div>
-
-        <div className="toolbar-divider" />
-
-        <div className="toolbar-group">
-          <button type="button" className="toolbar-btn" title="Bold (Ctrl+B)" disabled>
-            <BoldIcon />
-          </button>
-          <button type="button" className="toolbar-btn" title="Italic (Ctrl+I)" disabled>
-            <ItalicIcon />
-          </button>
-          <button type="button" className="toolbar-btn" title="Heading" disabled>
-            <HeadingIcon />
-          </button>
-        </div>
-
-        <div className="toolbar-divider" />
-
-        <div className="toolbar-group">
-          <button type="button" className="toolbar-btn" title="Bullet List" disabled>
-            <ListIcon />
-          </button>
-          <button type="button" className="toolbar-btn" title="Code Block" disabled>
-            <CodeIcon />
-          </button>
-        </div>
-
-        <div className="toolbar-divider" />
-
-        <div className="toolbar-group">
-          <button
-            type="button"
-            className="toolbar-btn"
-            title="Insert link (Ctrl+K)"
-            aria-label="Insert link"
-            disabled={isReadOnly || !noteId || isExternal}
-            onMouseDown={(e) => {
-              // Keep textarea selection intact when clicking button
-              e.preventDefault();
-            }}
-            onClick={handleOpenLinkPicker}
-          >
-            <LinkIcon />
-          </button>
-
-          <div className="toolbar-popover-anchor">
-            <button
-              type="button"
-              className={`toolbar-btn ${isImagePanelOpen ? "is-active" : ""}`}
-              title="Insert image"
-              aria-label="Insert image"
-              aria-haspopup="dialog"
-              aria-expanded={isImagePanelOpen}
-              data-insert-image-toggle
-              disabled={isReadOnly || !noteId || isExternal}
-              onMouseDown={(e) => {
-                // Keep textarea selection intact when clicking button
-                e.preventDefault();
-              }}
-              onClick={handleToggleImagePanel}
-            >
-              <ImageInsertIcon />
-            </button>
-            {isImagePanelOpen && (
-              <InsertImagePanel
-                attachments={attachmentsController.attachments}
-                isLoading={attachmentsController.status === "loading"}
-                isBusy={attachmentsController.isBusy}
-                onInsert={requestInsertImages}
-                onPickFiles={attachmentsController.pickAndAddFiles}
-                onClose={closeImagePanel}
-              />
-            )}
-          </div>
-        </div>
-
-        <div className="toolbar-spacer" />
+        <div className="editor-toolbar-row editor-toolbar-row-global">
 
         {!isReadOnly && !isExternal && onMoveNote && loadedNote && (
           <button
@@ -1693,6 +1773,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </button>
         )}
 
+          <div className="toolbar-spacer" />
         {isReadOnly ? (
           <span className="trashed-pill">Trash (Read-Only)</span>
         ) : (
@@ -1814,6 +1895,122 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <CloseNoteIcon />
           </button>
         )}
+        </div>
+        <div className="editor-toolbar-row editor-toolbar-row-tools">
+        <div className="toolbar-group">
+          <button
+            type="button"
+            className="toolbar-btn"
+            title="Undo (Ctrl+Z)"
+            aria-label="Undo"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => applyHistory("undo")}
+            disabled={isReadOnly || (historyField === "content" && viewMode !== "edit") || !(historyField === "title" ? titleHistory.current : contentHistory.current).canUndo}
+          >
+            <UndoIcon />
+          </button>
+          <button
+            type="button"
+            className="toolbar-btn"
+            title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
+            aria-label="Redo"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => applyHistory("redo")}
+            disabled={isReadOnly || (historyField === "content" && viewMode !== "edit") || !(historyField === "title" ? titleHistory.current : contentHistory.current).canRedo}
+          >
+            <RedoIcon />
+          </button>
+        </div>
+
+        <div className="toolbar-divider" />
+
+        <BasicFormatTools
+          enabled={canFormatText}
+          hasSelection={hasTextSelection}
+          onApply={handleApplyFormat}
+          onLine={handleApplyLineFormat}
+        />
+
+        <div className="toolbar-divider" />
+
+        <FormatTools enabled={canFormatText} hasSelection={hasTextSelection} onApply={handleApplyFormat} />
+
+        <div className="toolbar-divider" />
+
+        <BlockFormatTools
+          enabled={canFormatText}
+          hasSelection={hasTextSelection}
+          onApply={handleApplyFormat}
+          onLine={handleApplyLineFormat}
+        />
+
+        <div className="toolbar-divider" />
+
+        <div className="toolbar-group">
+          <LinkTool
+            enabled={!isReadOnly && !!noteId && !isExternal && viewMode === "edit"}
+            icon={<LinkIcon />}
+            getSelectedText={getLinkSelectedText}
+            onInsert={handleInsertWebLink}
+          />
+
+          <div className="toolbar-popover-anchor">
+            <button
+              type="button"
+              className={`toolbar-btn ${isImagePanelOpen ? "is-active" : ""}`}
+              title="Insert image"
+              aria-label="Insert image"
+              aria-haspopup="dialog"
+              aria-expanded={isImagePanelOpen}
+              data-insert-image-toggle
+              disabled={isReadOnly || !noteId || isExternal}
+              onMouseDown={(e) => {
+                // Keep textarea selection intact when clicking button
+                e.preventDefault();
+              }}
+              onClick={handleToggleImagePanel}
+            >
+              <ImageInsertIcon />
+            </button>
+            {isImagePanelOpen && (
+              <InsertImagePanel
+                attachments={attachmentsController.attachments}
+                isLoading={attachmentsController.status === "loading"}
+                isBusy={attachmentsController.isBusy}
+                onInsert={requestInsertImages}
+                onPickFiles={attachmentsController.pickAndAddFiles}
+                onClose={closeImagePanel}
+              />
+            )}
+          </div>
+
+          {isFindOpen && noteId ? (
+            <FindBar
+              content={content}
+              mode={viewMode}
+              readOnly={isReadOnly}
+              previewRootRef={bodyWrapRef}
+              initialQuery={findSeed}
+              getCursor={() => contentRef.current?.selectionStart ?? 0}
+              onHighlight={handleFindHighlight}
+              onReveal={handleFindReveal}
+              onReplaceContent={handleFindReplace}
+              onClose={closeFind}
+            />
+          ) : (
+            <button
+              type="button"
+              className={`toolbar-btn `}
+              title="Find in note (Ctrl+F)"
+              aria-label="Find in note"
+                          disabled={!noteId}
+              onClick={openFind}
+            >
+              <SearchIcon />
+            </button>
+          )}
+        </div>
+        </div>
       </div>
 
       {/* Save Error Banner (non-intrusive alert with retry action) */}
@@ -1925,9 +2122,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
           {/* Note Body Content */}
           <div
+            ref={bodyWrapRef}
             className="editor-body-wrap"
             onClick={viewMode === "edit" ? handleBodyWrapClick : undefined}
           >
+            {viewMode === "edit" && findBackdrop && (
+              <div className="editor-content-area find-backdrop" aria-hidden="true">
+                {findBackdrop}
+              </div>
+            )}
             {viewMode === "edit" ? (
               <textarea
                 ref={contentRef}

@@ -1,0 +1,161 @@
+/* Fills whatever room is left on the toolbar row, starting where the search icon was. */
+.editor-toolbar-row > .find-bar,
+.find-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex: 1 1 0;
+  min-width: 120px;
+  max-width: 240px;
+}
+
+.find-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.find-field .find-input {
+  width: 100%;
+  max-width: none;
+  flex: 1 1 auto;
+  /* room for the match count and the close button inside the field */
+  padding-right: 64px;
+}
+
+.find-clear {
+  position: absolute;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  cursor: pointer;
+}
+
+.find-clear:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.find-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Replace controls drop down under the inline bar instead of adding a toolbar row. */
+.find-replace-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  padding: 6px;
+  background: var(--color-bg-panel);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md, 6px);
+  box-shadow: var(--shadow-md, 0 4px 14px rgba(0, 0, 0, 0.18));
+}
+
+.find-input {
+  flex: 1;
+  min-width: 0;
+  flex: 0 1 130px;
+  width: 130px;
+  height: 26px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--font-size-sm, 13px);
+  color: var(--color-text-primary);
+  background: var(--color-bg-panel);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm, 4px);
+  outline: none;
+}
+
+.find-input:focus {
+  border-color: var(--color-accent-default);
+}
+
+.find-count {
+  position: absolute;
+  right: 26px;
+  font-size: var(--font-size-xs, 12px);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.find-btn {
+  box-sizing: border-box;
+  width: 24px;
+  min-width: 0;
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 3px;
+  font: inherit;
+  font-size: var(--font-size-sm, 13px);
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 4px);
+  cursor: pointer;
+}
+
+.find-btn:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.find-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.find-btn.is-active {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-default);
+}
+
+.find-btn-text {
+  width: auto;
+  padding: 0 8px;
+  border-color: var(--color-border-default);
+}
+
+/* Edit mode: matches are painted by a backdrop layer behind the transparent textarea. */
+.find-backdrop {
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.find-backdrop mark {
+  color: transparent;
+  background: rgba(255, 213, 0, 0.45);
+  border-radius: 2px;
+}
+
+.find-backdrop mark.is-active {
+  background: rgba(255, 140, 0, 0.7);
+}
+
+/* Preview mode: CSS Custom Highlight API. */
+::highlight(find-match) {
+  background-color: rgba(255, 213, 0, 0.5);
+  color: inherit;
+}
+
+::highlight(find-active) {
+  background-color: rgba(255, 140, 0, 0.8);
+  color: #1b1b1b;
+}

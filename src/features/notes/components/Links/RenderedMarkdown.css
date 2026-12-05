@@ -24,16 +24,13 @@
   color: var(--color-text-primary);
 }
 
+/* No underline rule under headings: a horizontal line appears only for an explicit `---`. */
 .md-h1 {
   font-size: 1.75em;
-  padding-bottom: 0.25em;
-  border-bottom: 1px solid var(--color-border-default);
 }
 
 .md-h2 {
   font-size: 1.45em;
-  padding-bottom: 0.2em;
-  border-bottom: 1px solid var(--color-border-subtle);
 }
 
 .md-h3 {
@@ -187,4 +184,12 @@
 .md-table td {
   white-space: pre-wrap;
   tab-size: 4;
+}
+
+/* Highlighter (<mark>): dark text so it stays readable on light highlight colours in any theme. */
+.md-mark {
+  background-color: #ffe066;
+  color: #1b1b1b;
+  border-radius: 2px;
+  padding: 0 0.1em;
 }

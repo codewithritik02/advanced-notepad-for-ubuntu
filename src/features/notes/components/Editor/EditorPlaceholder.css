@@ -19,11 +19,11 @@
   min-height: 38px;
   padding: 5px var(--spacing-base);
   display: flex;
-  /* In a narrow editor the toolbar wraps onto a second row instead of overflowing and clipping
-     (or overlapping) the Save, details, format and preview buttons. */
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px var(--spacing-xs);
+  /* Two rows: global note actions (notebook, favorite, hide, save, ...) on top, editing tools
+     below. Each row still wraps in a narrow editor instead of overflowing or clipping. */
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
   border-bottom: 1px solid var(--color-border-subtle);
   background-color: var(--color-bg-surface);
   flex-shrink: 0;
@@ -37,7 +37,20 @@
 }
 
 /* Toolbar controls keep their natural size; wrapping handles the lack of space. */
-.editor-toolbar > *,
+.editor-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--spacing-xs);
+  min-height: 28px;
+}
+
+.editor-toolbar-row-tools {
+  padding-top: 4px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.editor-toolbar-row > *,
 .toolbar-group > * {
   flex-shrink: 0;
 }
@@ -339,6 +352,13 @@
   flex: 1;
   display: flex;
   cursor: text;
+  position: relative;
+}
+
+/* Above the find-match backdrop so text stays selectable and clickable. */
+.editor-body-wrap > .editor-content-area:not(.find-backdrop) {
+  position: relative;
+  z-index: 1;
 }
 
 .editor-content-area {

@@ -84,6 +84,8 @@ export function validateNoteTitle(title?: string | null): string | null {
  */
 export function validateNoteContent(content?: string | null): string | null {
   if (!content) return null;
+  // UTF-8 uses at most 3 bytes per UTF-16 unit, so most notes need no encoding pass at all.
+  if (content.length * 3 <= MAX_NOTE_CONTENT_BYTES) return null;
   const byteLength = new TextEncoder().encode(content).length;
   if (byteLength > MAX_NOTE_CONTENT_BYTES) {
     const maxMb = MAX_NOTE_CONTENT_BYTES / (1024 * 1024);

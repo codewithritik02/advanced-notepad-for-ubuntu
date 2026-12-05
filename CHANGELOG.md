@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.8] - 2026-12-05
+
+### Added
+- Find in note (Ctrl+F): the search icon expands in place with next/previous, match case, and replace; matches are highlighted in both Edit and Preview.
+- Link button inserts a web link (`https://`, `mailto:`) with optional link text (Ctrl+K); note-to-note linking stays in the "Linked from" section (Ctrl+Shift+K opens the note picker).
+- Rich text formatting toolbar (bold, italic, strike, underline, highlight, colour, size, headings, lists, checklist, quote, code) for Markdown and plain-text notes.
+
+### Changed
+- The two list buttons are one: click for bullets, again for numbers, again to remove.
+- Markdown headings no longer get an underline; a line appears only for `---`.
+
+### Fixed
+- Preview could freeze for up to a minute on notes with many unclosed `*`, `_`, `~~`, `[` or `<u>`; parsing now has a work budget.
+- A note over 10 MB now says so when saving instead of a vague "Unable to save".
+- Opening or importing a file that is still growing can no longer read past the 10 MiB limit.
+
+---
+
 ## [0.1.7] - 2026-11-27
 
 ### Changed
