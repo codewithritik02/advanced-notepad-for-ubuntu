@@ -47,3 +47,21 @@ test('note size validation counts bytes, not characters', () => {
   assert.equal(validateNoteContent(''), null);
   assert.equal(validateNoteContent(null), null);
 });
+
+import { splitBareUrls } from '../src/utils/markdown.ts';
+
+test('plain-text notes: web addresses become links, the rest stays as typed', () => {
+  const kinds = (t) => splitBareUrls(t).map((p) => (p.type === 'url' ? `U:${p.url}` : `T:${p.text}`));
+  assert.deepEqual(kinds('see https://a.com/x, ok'), ['T:see ', 'U:https://a.com/x', 'T:, ok']);
+  assert.deepEqual(kinds('docs (https://a.com/b)'), ['T:docs (', 'U:https://a.com/b', 'T:)']);
+  assert.deepEqual(kinds('https://en.wikipedia.org/wiki/Foo_(bar)'), ['U:https://en.wikipedia.org/wiki/Foo_(bar)']);
+  assert.deepEqual(kinds('no links here'), ['T:no links here']);
+  assert.deepEqual(kinds('xhttps://a.com'), ['T:xhttps://a.com']);
+  assert.deepEqual(kinds('http://'), ['T:http://']);
+  assert.deepEqual(kinds('javascript://x'), ['T:javascript://x']);
+  // huge text of addresses stays fast
+  const big = 'https://a.com/x '.repeat(100000);
+  const start = performance.now();
+  assert.equal(splitBareUrls(big).filter((p) => p.type === 'url').length, 100000);
+  assert.ok(performance.now() - start < 3000);
+});

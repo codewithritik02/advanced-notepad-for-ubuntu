@@ -16,7 +16,7 @@ export interface RenderedMarkdownProps {
 }
 
 /** Opens an external link in the system browser, never inside the app webview. */
-async function openExternal(href: string): Promise<void> {
+export async function openExternal(href: string): Promise<void> {
   try {
     const { openUrl } = await import("@tauri-apps/plugin-opener");
     await openUrl(href);

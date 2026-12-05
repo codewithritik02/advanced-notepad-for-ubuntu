@@ -98,3 +98,31 @@
   border-radius: var(--radius-sm, 4px);
   cursor: pointer;
 }
+
+/* A style the selection already has. */
+.toolbar-btn.is-active {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-default);
+}
+
+.format-swatch.is-current {
+  box-shadow: 0 0 0 2px var(--color-bg-surface-elevated), 0 0 0 4px var(--color-accent-default);
+}
+
+/* "None": an empty circle with a diagonal slash. */
+.format-swatch-none {
+  background:
+    linear-gradient(to top right, transparent calc(50% - 1px), var(--color-text-muted) 50%, transparent calc(50% + 1px)),
+    var(--color-bg-panel);
+}
+
+.format-swatch-none:disabled,
+.format-size-option:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.format-size-option.is-current {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent-default);
+}

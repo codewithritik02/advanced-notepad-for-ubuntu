@@ -20,7 +20,9 @@ import { EditHistory, historyShortcut, type HistoryAction } from "../../utils/ed
 import {
   applyInlineFormat,
   applyLineFormat,
+  detectFormats,
   HIGHLIGHT_COLORS,
+  type ActiveFormats,
   type InlineFormat,
   type InlineFormatResult,
   type LineFormat,
@@ -244,6 +246,11 @@ function countWords(text: string): number {
   }
   return count;
 }
+
+const TAG_DIM_MAX_CHARS = 150_000;
+const TAG_DIM_MAX_TAGS = 4_000;
+const MD_DIM_TAG_RE = /<\/?(?:mark|u|del|s)\b[^<>\n]*>|<span\s+style="[^"<>\n]*">|<\/span>/gi;
+const TXT_DIM_TAG_RE = /<\/?(?:mark|u|del|s|b|strong|i|em|code)\b[^<>\n]*>|<span\s+style="[^"<>\n]*">|<\/span>/gi;
 
 /** Thrown before saving when the note is over the storage size limit. */
 class NoteTooLargeError extends Error {}
@@ -632,6 +639,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   debounceTimerRef.current = null;
                 }
                 const data = { ...latestDataRef.current };
+                const sizeError = validateNoteContent(data.content);
+                if (sizeError) throw new NoteTooLargeError(sizeError);
                 const updated = await storageService.notes.update(noteId, {
                   title: data.title.trim() ? data.title : "Untitled Note",
                   content: data.content,
@@ -648,7 +657,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 forceCloseArmedRef.current = true;
                 setEditorStatus("error");
                 setSaveError(
-                  "Unable to finish saving. Close the window again to force quit; recent unsaved changes may be lost."
+                  err instanceof NoteTooLargeError
+                    ? `${err.message} Delete some text and close again, or close again to quit and lose the unsaved changes.`
+                    : "Unable to finish saving. Close the window again to force quit; recent unsaved changes may be lost."
                 );
                 logger.error("Close-time note persistence failed; window kept open", err, { noteId });
               },
@@ -933,6 +944,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   };
 
   const [hasTextSelection, setHasTextSelection] = useState(false);
+  // Styles (highlight, colour, bold...) the current selection already has, for the toolbar.
+  const [activeFormats, setActiveFormats] = useState<ActiveFormats>({});
 
   // ---- Find / replace inside this note (Ctrl/Cmd + F) ---------------------------------------
   const [isFindOpen, setIsFindOpen] = useState(false);
@@ -1015,6 +1028,31 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     [noteId, title, format],
   );
 
+  // Formatting tags (<mark>, <span style=...>, <u>...) painted dim on top of the textarea so long tags
+  // stop dominating the text. Skipped for very large notes, where a second copy of the text would cost too much.
+  const tagOverlay = useMemo(() => {
+    if (viewMode !== "edit" || content.length > TAG_DIM_MAX_CHARS || !content.includes("<")) return null;
+    const re = format === "md" ? MD_DIM_TAG_RE : TXT_DIM_TAG_RE;
+    const parts: React.ReactNode[] = [];
+    let last = 0;
+    let count = 0;
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(content))) {
+      if (++count > TAG_DIM_MAX_TAGS) return null;
+      parts.push(content.slice(last, m.index));
+      parts.push(
+        <span key={m.index} className="fmt-tag">
+          {m[0]}
+        </span>,
+      );
+      last = m.index + m[0].length;
+    }
+    if (count === 0) return null;
+    parts.push(content.slice(last));
+    return parts;
+  }, [viewMode, format, content]);
+
   const findBackdrop = useMemo(() => {
     if (!findHighlight || findHighlight.matches.length === 0) return null;
     const parts: React.ReactNode[] = [];
@@ -1035,7 +1073,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const handleRecordSelection = useCallback(() => {
     cursorTouchedRef.current = true;
     if (contentRef.current) {
-      setHasTextSelection(contentRef.current.selectionStart !== contentRef.current.selectionEnd);
+      const { selectionStart, selectionEnd } = contentRef.current;
+      setHasTextSelection(selectionStart !== selectionEnd);
+      const detected = detectFormats(latestDataRef.current.content, selectionStart, selectionEnd, format);
+      setActiveFormats((prev) => (JSON.stringify(prev) === JSON.stringify(detected) ? prev : detected));
     }
     if (noteId && contentRef.current) {
       const existing = sessionViewCache.get(noteId) || { cursorStart: 0, cursorEnd: 0, scrollTop: 0 };
@@ -1045,7 +1086,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         cursorEnd: contentRef.current.selectionEnd,
       });
     }
-  }, [noteId]);
+  }, [noteId, format]);
 
   const handleScroll = useCallback(() => {
     if (noteId && scrollAreaRef.current) {
@@ -1927,19 +1968,26 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         <BasicFormatTools
           enabled={canFormatText}
           hasSelection={hasTextSelection}
+          formats={activeFormats}
           onApply={handleApplyFormat}
           onLine={handleApplyLineFormat}
         />
 
         <div className="toolbar-divider" />
 
-        <FormatTools enabled={canFormatText} hasSelection={hasTextSelection} onApply={handleApplyFormat} />
+        <FormatTools
+          enabled={canFormatText}
+          hasSelection={hasTextSelection}
+          formats={activeFormats}
+          onApply={handleApplyFormat}
+        />
 
         <div className="toolbar-divider" />
 
         <BlockFormatTools
           enabled={canFormatText}
           hasSelection={hasTextSelection}
+          formats={activeFormats}
           onApply={handleApplyFormat}
           onLine={handleApplyLineFormat}
         />
@@ -2126,6 +2174,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             className="editor-body-wrap"
             onClick={viewMode === "edit" ? handleBodyWrapClick : undefined}
           >
+            {tagOverlay && (
+              <div className="editor-content-area tag-overlay" aria-hidden="true">
+                {tagOverlay}
+              </div>
+            )}
             {viewMode === "edit" && findBackdrop && (
               <div className="editor-content-area find-backdrop" aria-hidden="true">
                 {findBackdrop}

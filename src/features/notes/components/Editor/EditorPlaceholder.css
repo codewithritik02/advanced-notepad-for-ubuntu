@@ -356,7 +356,7 @@
 }
 
 /* Above the find-match backdrop so text stays selectable and clickable. */
-.editor-body-wrap > .editor-content-area:not(.find-backdrop) {
+.editor-body-wrap > .editor-content-area:not(.find-backdrop):not(.tag-overlay) {
   position: relative;
   z-index: 1;
 }
@@ -671,4 +671,20 @@
   white-space: nowrap;
   flex: 1;
   color: var(--color-text-primary);
+}
+
+/* Formatting tags drawn dim over the textarea; the solid background hides the tag text underneath. */
+.tag-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  color: transparent;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.tag-overlay .fmt-tag {
+  color: var(--color-text-muted);
+  /* Same font metrics as the textarea, so the text after a tag stays aligned; no opacity (it would show the tag below). */
+  background: var(--color-bg-surface);
 }

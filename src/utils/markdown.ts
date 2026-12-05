@@ -893,6 +893,34 @@ export function splitAttachmentImages(text: string): PlainTextPart[] {
   return parts;
 }
 
+export type UrlPart = { type: "text"; text: string } | { type: "url"; url: string };
+
+/** Plain-text notes: finds `http(s)://` addresses so Preview can make them clickable. Text is kept as typed. */
+export function splitBareUrls(text: string): UrlPart[] {
+  const parts: UrlPart[] = [];
+  if (!text.includes("://")) return [{ type: "text", text }];
+  const re = /https?:\/\/[^\s<>]+/gi;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const before = text[m.index - 1];
+    if (isWordChar(before)) continue;
+    let url = m[0].replace(/[.,;:!?'"]+$/, "");
+    // Do not swallow an unbalanced closing parenthesis, e.g. "(see https://x.com)"
+    while (url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) {
+      url = url.slice(0, -1).replace(/[.,;:!?'"]+$/, "");
+    }
+    const safe = sanitizeMarkdownUrl(url);
+    if (!safe || safe.length <= "http://".length) continue;
+    if (m.index > last) parts.push({ type: "text", text: text.slice(last, m.index) });
+    parts.push({ type: "url", url: safe });
+    last = m.index + url.length;
+    re.lastIndex = last;
+  }
+  if (last < text.length) parts.push({ type: "text", text: text.slice(last) });
+  return parts;
+}
+
 const MD_FORMAT_TAG_RE = /<\/?(?:mark|span|u|del|s)\b[^<>]*>?/gi;
 const TXT_FORMAT_TAG_RE = /<\/?(?:mark|span|u|del|s|b|strong|i|em|code)\b[^<>]*>?/gi;
 

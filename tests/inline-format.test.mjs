@@ -184,3 +184,66 @@ test('single list button cycles bullets -> numbers -> off', () => {
   assert.equal(run(two), 'a\nb');
   assert.equal(run('- [ ] task'), '- task');
 });
+
+import { detectFormats } from '../src/features/notes/utils/inlineFormat.ts';
+
+test('remove strips a highlight, colour or size without touching other styles', () => {
+  const src = '# <mark style="background-color:#ffe066">4/12/26</mark>';
+  const r = applyInlineFormat(src, 0, src.length, { kind: 'remove', target: 'highlight' }, 'md');
+  assert.equal(r.content, '# 4/12/26');
+  assert.equal(r.content.slice(r.selectionStart, r.selectionEnd), '# 4/12/26');
+
+  const both = '<span style="color:#e03131"><mark style="background-color:#ffe066">hi</mark></span>';
+  const noMark = applyInlineFormat(both, 0, both.length, { kind: 'remove', target: 'highlight' }, 'md');
+  assert.equal(noMark.content, '<span style="color:#e03131">hi</span>');
+  const noColor = applyInlineFormat(both, 0, both.length, { kind: 'remove', target: 'color' }, 'md');
+  assert.equal(noColor.content, '<mark style="background-color:#ffe066">hi</mark>');
+
+  // colour and size share </span>: removing one keeps the other balanced
+  const nested = '<span style="color:#e03131"><span style="font-size:2em">big</span></span>';
+  assert.equal(applyInlineFormat(nested, 0, nested.length, { kind: 'remove', target: 'size' }, 'md').content, '<span style="color:#e03131">big</span>');
+  assert.equal(applyInlineFormat(nested, 0, nested.length, { kind: 'remove', target: 'color' }, 'md').content, '<span style="font-size:2em">big</span>');
+});
+
+test('remove works when only part of the styled text is selected, and across lines', () => {
+  const src = '<mark style="background-color:#ffe066">hello world</mark>';
+  const start = src.indexOf('world');
+  assert.equal(applyInlineFormat(src, start, start + 5, { kind: 'remove', target: 'highlight' }, 'md').content, 'hello world');
+  const multi = '<mark style="background-color:#ffe066">a</mark>\n<mark style="background-color:#b2f2bb">b</mark>\nplain';
+  assert.equal(applyInlineFormat(multi, 0, multi.length, { kind: 'remove', target: 'highlight' }, 'md').content, 'a\nb\nplain');
+  // nothing to remove -> null (no pointless edit)
+  assert.equal(applyInlineFormat('plain', 0, 5, { kind: 'remove', target: 'color' }, 'md'), null);
+});
+
+test('detectFormats reports the styles a selection already has', () => {
+  const src = '# <mark style="background-color:#ffe066">4/12/26</mark>';
+  const d = detectFormats(src, 0, src.length, 'md');
+  assert.equal(d.highlight?.full, true);
+  assert.equal(d.highlight?.value, '#ffe066');
+  assert.equal(d.color, undefined);
+
+  const partial = 'plain <u>under</u>';
+  assert.equal(detectFormats(partial, 0, partial.length, 'md').u?.full, false);
+  assert.equal(detectFormats(partial, 0, partial.length, 'md').u?.any, true);
+
+  const md = '**bold** and ~~gone~~';
+  assert.equal(detectFormats('**bold**', 0, 8, 'md').bold?.full, true);
+  assert.equal(detectFormats('plain', 0, 5, 'md').bold, undefined);
+  assert.deepEqual(detectFormats('anything', 3, 3, 'md'), {});
+  assert.equal(detectFormats('<span style="font-size:2em">x</span>', 0, 36, 'txt').size?.value, '2em');
+  void md;
+});
+
+test('a caret inside a styled run is detected and can remove or change that style', () => {
+  const src = 'a <mark style="background-color:#ffe066">hello world</mark> b';
+  const caret = src.indexOf('world') + 2;
+  assert.equal(detectFormats(src, caret, caret, 'md').highlight?.value, '#ffe066');
+  assert.equal(detectFormats(src, 0, 0, 'md').highlight, undefined);
+  assert.equal(applyInlineFormat(src, caret, caret, { kind: 'remove', target: 'highlight' }, 'md').content, 'a hello world b');
+  const recolor = applyInlineFormat(src, caret, caret, { kind: 'highlight', color: '#b2f2bb' }, 'md').content;
+  assert.ok(recolor.includes('#b2f2bb') && !recolor.includes('#ffe066'));
+  // outside any style a caret does nothing
+  assert.equal(applyInlineFormat('plain text', 3, 3, { kind: 'highlight', color: '#ffe066' }, 'md'), null);
+  // very long lines are not analysed on every caret move
+  assert.deepEqual(detectFormats('x'.repeat(50000), 100, 100, 'md'), {});
+});

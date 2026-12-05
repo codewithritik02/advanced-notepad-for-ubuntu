@@ -3,6 +3,7 @@ import {
   HIGHLIGHT_COLORS,
   TEXT_COLORS,
   TEXT_SIZES,
+  type ActiveFormats,
   type InlineFormat,
   type LineFormat,
 } from "../../utils/inlineFormat";
@@ -13,6 +14,8 @@ interface FormatToolsProps {
   enabled: boolean;
   /** True while the note text has a non-empty selection. */
   hasSelection: boolean;
+  /** Styles the selection already has; shown as active buttons. */
+  formats: ActiveFormats;
   onApply: (format: InlineFormat) => void;
 }
 
@@ -83,10 +86,12 @@ const ClearFormatIcon = () => (
  * Selection formatting buttons (strikethrough, underline, highlighter, text colour, size, clear).
  * Buttons never take focus from the note text, so its selection stays intact.
  */
-export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps) {
+export function FormatTools({ enabled, hasSelection, formats, onApply }: FormatToolsProps) {
   const [panel, setPanel] = useState<PanelName>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const active = enabled && hasSelection;
+  // With no selection, a caret inside a styled run can still change/remove that style.
+  const canUse = (key: keyof ActiveFormats) => enabled && (hasSelection || !!formats[key]);
 
   useEffect(() => {
     if (!panel) return;
@@ -121,10 +126,11 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
     <div className="toolbar-group format-tools" ref={rootRef}>
       <button
         type="button"
-        className="toolbar-btn"
+        className={`toolbar-btn ${formats.del?.full ? "is-active" : ""}`}
+        aria-pressed={!!formats.del?.full}
         title={`Strikethrough (Ctrl+Shift+X)${hint}`}
         aria-label="Strikethrough"
-        disabled={!active}
+        disabled={!canUse("del")}
         onMouseDown={keepSelection}
         onClick={() => apply({ kind: "del" })}
       >
@@ -132,10 +138,11 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
       </button>
       <button
         type="button"
-        className="toolbar-btn"
-        title={`Underline${hint}`}
+        className={`toolbar-btn ${formats.u?.full ? "is-active" : ""}`}
+        aria-pressed={!!formats.u?.full}
+        title={`Underline (Ctrl+U)${hint}`}
         aria-label="Underline"
-        disabled={!active}
+        disabled={!canUse("u")}
         onMouseDown={keepSelection}
         onClick={() => apply({ kind: "u" })}
       >
@@ -145,12 +152,12 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
       <div className="format-popover-anchor">
         <button
           type="button"
-          className={`toolbar-btn ${panel === "highlight" ? "is-active" : ""}`}
+          className={`toolbar-btn ${panel === "highlight" || formats.highlight ? "is-active" : ""}`}
           title={`Highlighter (Ctrl+Shift+H)${hint}`}
           aria-label="Highlighter"
           aria-haspopup="true"
           aria-expanded={panel === "highlight"}
-          disabled={!active}
+          disabled={!canUse("highlight")}
           onMouseDown={keepSelection}
           onClick={() => togglePanel("highlight")}
         >
@@ -158,11 +165,20 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
         </button>
         {panel === "highlight" && (
           <div className="format-panel" role="group" aria-label="Highlight colour">
+            <button
+              type="button"
+              className="format-swatch format-swatch-none"
+              title="No highlight"
+              aria-label="No highlight"
+              disabled={!formats.highlight}
+              onMouseDown={keepSelection}
+              onClick={() => apply({ kind: "remove", target: "highlight" })}
+            />
             {HIGHLIGHT_COLORS.map((c) => (
               <button
                 key={c.value}
                 type="button"
-                className="format-swatch"
+                className={`format-swatch ${formats.highlight?.value === c.value ? "is-current" : ""}`}
                 style={{ backgroundColor: c.value }}
                 title={`${c.name} highlight`}
                 aria-label={`${c.name} highlight`}
@@ -177,12 +193,12 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
       <div className="format-popover-anchor">
         <button
           type="button"
-          className={`toolbar-btn ${panel === "color" ? "is-active" : ""}`}
+          className={`toolbar-btn ${panel === "color" || formats.color ? "is-active" : ""}`}
           title={`Text colour${hint}`}
           aria-label="Text colour"
           aria-haspopup="true"
           aria-expanded={panel === "color"}
-          disabled={!active}
+          disabled={!canUse("color")}
           onMouseDown={keepSelection}
           onClick={() => togglePanel("color")}
         >
@@ -190,11 +206,20 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
         </button>
         {panel === "color" && (
           <div className="format-panel" role="group" aria-label="Text colour">
+            <button
+              type="button"
+              className="format-swatch format-swatch-none"
+              title="Default text colour"
+              aria-label="Default text colour"
+              disabled={!formats.color}
+              onMouseDown={keepSelection}
+              onClick={() => apply({ kind: "remove", target: "color" })}
+            />
             {TEXT_COLORS.map((c) => (
               <button
                 key={c.value}
                 type="button"
-                className="format-swatch format-swatch-text"
+                className={`format-swatch format-swatch-text ${formats.color?.value === c.value ? "is-current" : ""}`}
                 style={{ backgroundColor: c.value }}
                 title={`${c.name} text`}
                 aria-label={`${c.name} text`}
@@ -209,12 +234,12 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
       <div className="format-popover-anchor">
         <button
           type="button"
-          className={`toolbar-btn ${panel === "size" ? "is-active" : ""}`}
+          className={`toolbar-btn ${panel === "size" || formats.size ? "is-active" : ""}`}
           title={`Text size${hint}`}
           aria-label="Text size"
           aria-haspopup="true"
           aria-expanded={panel === "size"}
-          disabled={!active}
+          disabled={!canUse("size")}
           onMouseDown={keepSelection}
           onClick={() => togglePanel("size")}
         >
@@ -222,11 +247,20 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
         </button>
         {panel === "size" && (
           <div className="format-panel format-panel-list" role="group" aria-label="Text size">
+            <button
+              type="button"
+              className="format-size-option"
+              disabled={!formats.size}
+              onMouseDown={keepSelection}
+              onClick={() => apply({ kind: "remove", target: "size" })}
+            >
+              Normal size
+            </button>
             {TEXT_SIZES.map((s) => (
               <button
                 key={s.value}
                 type="button"
-                className="format-size-option"
+                className={`format-size-option ${formats.size?.value === s.value ? "is-current" : ""}`}
                 style={{ fontSize: s.value }}
                 onMouseDown={keepSelection}
                 onClick={() => apply({ kind: "size", size: s.value })}
@@ -241,7 +275,7 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
       <button
         type="button"
         className="toolbar-btn"
-        title={`Clear formatting${hint}`}
+        title={`Clear all formatting${hint}`}
         aria-label="Clear formatting"
         disabled={!active}
         onMouseDown={keepSelection}
@@ -256,6 +290,7 @@ export function FormatTools({ enabled, hasSelection, onApply }: FormatToolsProps
 interface BasicToolsProps {
   enabled: boolean;
   hasSelection: boolean;
+  formats: ActiveFormats;
   onApply: (format: InlineFormat) => void;
   onLine: (format: LineFormat) => void;
 }
@@ -309,15 +344,15 @@ const CodeIcon = () => (
 );
 
 /** Bold, italic and heading. Bold/italic need a selection; heading works on the cursor line. */
-export function BasicFormatTools({ enabled, hasSelection, onApply, onLine }: BasicToolsProps) {
+export function BasicFormatTools({ enabled, hasSelection, formats, onApply, onLine }: BasicToolsProps) {
   const sel = enabled && hasSelection;
   const hint = enabled && !hasSelection ? " - select some text first" : "";
   return (
     <div className="toolbar-group">
-      <button type="button" className="toolbar-btn" title={`Bold (Ctrl+B)${hint}`} aria-label="Bold" disabled={!sel} onMouseDown={keepSelection} onClick={() => onApply({ kind: "bold" })}>
+      <button type="button" className={`toolbar-btn ${formats.bold?.full ? "is-active" : ""}`} aria-pressed={!!formats.bold?.full} title={`Bold (Ctrl+B)${hint}`} aria-label="Bold" disabled={!sel} onMouseDown={keepSelection} onClick={() => onApply({ kind: "bold" })}>
         <BoldIcon />
       </button>
-      <button type="button" className="toolbar-btn" title={`Italic (Ctrl+I)${hint}`} aria-label="Italic" disabled={!sel} onMouseDown={keepSelection} onClick={() => onApply({ kind: "italic" })}>
+      <button type="button" className={`toolbar-btn ${formats.italic?.full ? "is-active" : ""}`} aria-pressed={!!formats.italic?.full} title={`Italic (Ctrl+I)${hint}`} aria-label="Italic" disabled={!sel} onMouseDown={keepSelection} onClick={() => onApply({ kind: "italic" })}>
         <ItalicIcon />
       </button>
       <button type="button" className="toolbar-btn" title="Heading (click again for a smaller heading, then off)" aria-label="Heading" disabled={!enabled} onMouseDown={keepSelection} onClick={() => onLine({ kind: "heading" })}>
@@ -328,7 +363,7 @@ export function BasicFormatTools({ enabled, hasSelection, onApply, onLine }: Bas
 }
 
 /** Line formats (lists, checklist, quote) work on the cursor line; code needs a selection. */
-export function BlockFormatTools({ enabled, hasSelection, onApply, onLine }: BasicToolsProps) {
+export function BlockFormatTools({ enabled, hasSelection, formats, onApply, onLine }: BasicToolsProps) {
   const hint = enabled && !hasSelection ? " - select some text first" : "";
   return (
     <div className="toolbar-group">
@@ -341,7 +376,7 @@ export function BlockFormatTools({ enabled, hasSelection, onApply, onLine }: Bas
       <button type="button" className="toolbar-btn" title="Quote" aria-label="Quote" disabled={!enabled} onMouseDown={keepSelection} onClick={() => onLine({ kind: "quote" })}>
         <QuoteIcon />
       </button>
-      <button type="button" className="toolbar-btn" title={`Code (Ctrl+Shift+C)${hint}`} aria-label="Code" disabled={!enabled || !hasSelection} onMouseDown={keepSelection} onClick={() => onApply({ kind: "code" })}>
+      <button type="button" className={`toolbar-btn ${formats.code?.full ? "is-active" : ""}`} aria-pressed={!!formats.code?.full} title={`Code (Ctrl+Shift+C)${hint}`} aria-label="Code" disabled={!enabled || !hasSelection} onMouseDown={keepSelection} onClick={() => onApply({ kind: "code" })}>
         <CodeIcon />
       </button>
     </div>

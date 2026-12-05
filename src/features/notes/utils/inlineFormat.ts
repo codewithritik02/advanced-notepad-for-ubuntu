@@ -15,7 +15,11 @@ export type InlineFormat =
   | { kind: "highlight"; color: string }
   | { kind: "color"; color: string }
   | { kind: "size"; size: string }
+  /** Removes one tag style (highlight, colour, size) from the selection, leaving other styles alone. */
+  | { kind: "remove"; target: TagStyle }
   | { kind: "clear" };
+
+export type TagStyle = "highlight" | "color" | "size";
 
 /** Markdown notes use `~~x~~` for strikethrough; plain-text notes use `<del>x</del>` so `~~` stays literal. */
 export type NoteTextMode = "md" | "txt";
@@ -94,7 +98,7 @@ function familiesFor(mode: NoteTextMode): FamilyName[] {
 const isSymmetric = (family: Family) => family.open.source === family.close.source;
 
 function tokensFor(
-  format: Exclude<InlineFormat, { kind: "clear" }>,
+  format: Exclude<InlineFormat, { kind: "clear" | "remove" }>,
   mode: NoteTextMode,
 ): { family: FamilyName; open: string; close: string } {
   switch (format.kind) {
@@ -215,6 +219,215 @@ function toggleFence(content: string, start: number, end: number): InlineFormatR
   };
 }
 
+const TAG_NAME: Partial<Record<FamilyName, string>> = {
+  highlight: "mark",
+  u: "u",
+  color: "span",
+  size: "span",
+  boldTag: "b",
+  italicTag: "i",
+  codeTag: "code",
+  delTag: "del",
+};
+
+interface TagPair {
+  openStart: number;
+  openEnd: number;
+  closeStart: number;
+  closeEnd: number;
+  open: string;
+}
+
+/** Matched `<tag ...>...</tag>` pairs of one family inside `text` (nesting-aware, so `<span>` colour/size don't mix). */
+function pairsOf(text: string, name: FamilyName): TagPair[] {
+  const tag = TAG_NAME[name];
+  if (!tag) return [];
+  const token = new RegExp(`<${tag}(?:\\s[^<>]*)?>|</${tag}>`, "gi");
+  const wanted = anchored(FAMILIES[name].open, "start");
+  const stack: Array<{ start: number; end: number; text: string }> = [];
+  const pairs: TagPair[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = token.exec(text))) {
+    if (m[0][1] !== "/") {
+      stack.push({ start: m.index, end: m.index + m[0].length, text: m[0] });
+    } else {
+      const open = stack.pop();
+      if (open && wanted.test(open.text)) {
+        pairs.push({ openStart: open.start, openEnd: open.end, closeStart: m.index, closeEnd: m.index + m[0].length, open: open.text });
+      }
+    }
+  }
+  return pairs;
+}
+
+/** Start/end offsets (in `content`) of each line touched by the selection. */
+function selectedLines(content: string, start: number, end: number): Array<{ from: number; to: number }> {
+  const lines: Array<{ from: number; to: number }> = [];
+  let from = content.lastIndexOf("\n", start - 1) + 1;
+  while (from <= end) {
+    let to = content.indexOf("\n", from);
+    if (to === -1) to = content.length;
+    lines.push({ from, to });
+    if (to >= end) break;
+    from = to + 1;
+  }
+  return lines;
+}
+
+const MAX_DETECT_CHARS = 20_000;
+
+/** Lines longer than this are not analysed on every selection change (keeps huge single-line notes responsive). */
+const MAX_DETECT_LINE = 20_000;
+
+/** Tag styles around the caret (no selection), e.g. the caret is inside a highlighted word. */
+function detectAtCaret(content: string, pos: number, mode: NoteTextMode): ActiveFormats {
+  const from = content.lastIndexOf("\n", pos - 1) + 1;
+  let to = content.indexOf("\n", pos);
+  if (to === -1) to = content.length;
+  if (to - from > MAX_DETECT_LINE) return {};
+  const text = content.slice(from, to);
+  const at = pos - from;
+  const out: ActiveFormats = {};
+  for (const kind of DETECT_KINDS) {
+    const name = mode === "md" ? kind.md : kind.txt;
+    if (!TAG_NAME[name]) continue;
+    const around = pairsOf(text, name).find((p) => p.openEnd <= at && p.closeStart >= at);
+    if (around) out[kind.key] = { full: true, any: true, value: styleValue(around.open) };
+  }
+  return out;
+}
+
+export interface FormatState {
+  /** Every selected text line carries this format. */
+  full: boolean;
+  /** At least part of the selection carries it. */
+  any: boolean;
+  /** Colour / size value of the style, e.g. `#ffe066`. */
+  value?: string;
+}
+export type ActiveFormats = Partial<Record<"del" | "u" | "bold" | "italic" | "code" | "highlight" | "color" | "size", FormatState>>;
+
+const DETECT_KINDS: Array<{ key: keyof ActiveFormats; md: FamilyName; txt: FamilyName }> = [
+  { key: "del", md: "del", txt: "delTag" },
+  { key: "u", md: "u", txt: "u" },
+  { key: "bold", md: "bold", txt: "boldTag" },
+  { key: "italic", md: "italic", txt: "italicTag" },
+  { key: "code", md: "code", txt: "codeTag" },
+  { key: "highlight", md: "highlight", txt: "highlight" },
+  { key: "color", md: "color", txt: "color" },
+  { key: "size", md: "size", txt: "size" },
+];
+
+function styleValue(openTag: string): string | undefined {
+  return /(?:background-color|color|font-size):\s*([#\w.]+)/i.exec(openTag)?.[1]?.toLowerCase();
+}
+
+/** Which formats the current selection already has, so the toolbar can show them as active. */
+export function detectFormats(content: string, selStart: number, selEnd: number, mode: NoteTextMode = "md"): ActiveFormats {
+  let start = Math.max(0, Math.min(selStart, selEnd));
+  let end = Math.min(content.length, Math.max(selStart, selEnd));
+  if (end - start > MAX_DETECT_CHARS) return {};
+  const out: ActiveFormats = {};
+  if (start === end) return detectAtCaret(content, start, mode);
+  while (start < end && /\s/.test(content[start])) start++;
+  while (end > start && /\s/.test(content[end - 1])) end--;
+  if (start >= end) return {};
+  const lines = selectedLines(content, start, end);
+  if (lines.length > 200 || lines.some((l) => l.to - l.from > MAX_DETECT_LINE)) return {};
+
+  for (const kind of DETECT_KINDS) {
+    const name = mode === "md" ? kind.md : kind.txt;
+    if (TAG_NAME[name]) {
+      let any = false;
+      let full = true;
+      let value: string | undefined;
+      let counted = 0;
+      for (const line of lines) {
+        const text = content.slice(line.from, line.to);
+        // Heading / list / quote markers sit outside the wrappers, so they do not count as unformatted text.
+        const parts = splitLine(text);
+        const s = Math.max(Math.max(start, line.from) - line.from, parts.prefix.length);
+        const e = Math.min(Math.min(end, line.to) - line.from, parts.prefix.length + parts.body.length);
+        if (!text.slice(s, e).trim()) continue;
+        counted++;
+        const pairs = pairsOf(text, name);
+        const overlapping = pairs.find((p) => p.openStart < e && p.closeEnd > s);
+        if (overlapping) {
+          any = true;
+          value ??= styleValue(overlapping.open);
+        }
+        // Full: some wrapper contains all the selected text of this line (tags themselves may be selected).
+        const covers = pairs.find((p) => p.openStart <= s && p.closeEnd >= e);
+        if (!covers) full = false;
+      }
+      if (any) out[kind.key] = { full: full && counted > 0, any, value };
+    } else {
+      // Markdown markers (`**`, `_`, `~~`, backticks): same adjacency check the toggle itself uses.
+      const family = FAMILIES[name];
+      const [s, e] = extendOutward(content, start, end, family);
+      const textual = content
+        .slice(s, e)
+        .split("\n")
+        .map((line) => splitLine(line).body)
+        .filter(Boolean);
+      if (textual.length > 0 && textual.every((body) => singleWrapper(body, name))) {
+        out[kind.key] = { full: true, any: true };
+      }
+    }
+  }
+  return out;
+}
+
+/** Removes every wrapper of one tag style that touches the selection (whole wrapper, not just the selected part). */
+function removeTagStyle(content: string, start: number, end: number, target: TagStyle): InlineFormatResult | null {
+  let result = content;
+  let newStart = start;
+  let newEnd = end;
+  let changed = false;
+  // Work from the last line to the first so earlier offsets stay valid.
+  const lines = selectedLines(content, start, end).reverse();
+  for (const line of lines) {
+    const text = content.slice(line.from, line.to);
+    const s = Math.max(start, line.from) - line.from;
+    const e = Math.min(end, line.to) - line.from;
+    const hits = pairsOf(text, target).filter((p) => p.openStart < e && p.closeEnd > s);
+    if (hits.length === 0) continue;
+    const cuts: Array<[number, number]> = [];
+    for (const p of hits) cuts.push([p.openStart, p.openEnd], [p.closeStart, p.closeEnd]);
+    cuts.sort((a, b) => b[0] - a[0]);
+    let lineText = text;
+    for (const [from, to] of cuts) {
+      lineText = lineText.slice(0, from) + lineText.slice(to);
+      const abs = line.from + from;
+      const len = to - from;
+      if (abs < newStart) newStart -= Math.min(len, newStart - abs);
+      if (abs < newEnd) newEnd -= Math.min(len, newEnd - abs);
+    }
+    result = result.slice(0, line.from) + lineText + result.slice(line.to);
+    changed = true;
+  }
+  if (!changed) return null;
+  return { content: result, selectionStart: newStart, selectionEnd: Math.max(newStart, newEnd) };
+}
+
+/** Text range inside the tag wrapper that holds the caret, for the family this format uses. */
+function styledRunAt(content: string, pos: number, format: InlineFormat, mode: NoteTextMode): [number, number] | null {
+  const family: FamilyName | null =
+    format.kind === "remove" ? format.target
+    : format.kind === "highlight" || format.kind === "color" || format.kind === "size" || format.kind === "u" ? format.kind
+    : format.kind === "del" && mode === "txt" ? "delTag"
+    : null;
+  if (!family || !TAG_NAME[family]) return null;
+  const from = content.lastIndexOf("\n", pos - 1) + 1;
+  let to = content.indexOf("\n", pos);
+  if (to === -1) to = content.length;
+  if (to - from > MAX_DETECT_LINE) return null;
+  const around = pairsOf(content.slice(from, to), family)
+    .filter((p) => p.openEnd <= pos - from && p.closeStart >= pos - from)
+    .sort((a, b) => b.openStart - a.openStart)[0]; // innermost
+  return around ? [from + around.openEnd, from + around.closeStart] : null;
+}
+
 /**
  * Applies (or toggles off) a format on the selected range. Returns null when nothing is selected.
  * Each line is wrapped separately so Preview formatting never has to span a blank line or a list.
@@ -228,6 +441,12 @@ export function applyInlineFormat(
 ): InlineFormatResult | null {
   let start = Math.max(0, Math.min(selStart, selEnd));
   let end = Math.min(content.length, Math.max(selStart, selEnd));
+  if (start === end) {
+    // No selection: a caret inside a styled run acts on that run's text (so "None" works without selecting).
+    const run = styledRunAt(content, start, format, mode);
+    if (!run) return null;
+    [start, end] = run;
+  }
   while (start < end && /\s/.test(content[start])) start++;
   while (end > start && /\s/.test(content[end - 1])) end--;
   if (start >= end) return null;
@@ -252,6 +471,8 @@ export function applyInlineFormat(
       selectionEnd: start + cleaned.length,
     };
   }
+
+  if (format.kind === "remove") return removeTagStyle(content, start, end, format.target);
 
   if (format.kind === "code" && mode === "md" && content.slice(start, end).includes("\n")) {
     return toggleFence(content, start, end);

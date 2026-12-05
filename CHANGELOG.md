@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.9] - 2026-12-05
+
+### Added
+- The toolbar shows the styles the selection (or the caret) already has: bold, italic, strike, underline, code, highlight, colour and size buttons light up, and the current colour or size is ringed in its panel.
+- "None" in the highlight and text colour panels and "Normal size" in the size panel remove just that style; they also work with the caret inside the styled text and across several lines.
+- Plain-text notes: web addresses (`https://...`) are clickable in Preview.
+- Edit mode draws formatting tags (`<mark ...>`, `<span style=...>`, `<u>`...) dim, so long tags stop dominating the text (notes up to 150,000 characters).
+
+### Fixed
+- Closing the window with a note over the 10 MB limit says why it cannot be saved instead of a generic failure.
+
+---
+
 ## [0.1.8] - 2026-12-05
 
 ### Added

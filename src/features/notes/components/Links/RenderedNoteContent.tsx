@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from "react";
 import { tokenizeContentWithLinks } from "../../../../utils/linkParser";
-import { parseFormatOnly, splitAttachmentImages, type MdInline } from "../../../../utils/markdown";
+import { parseFormatOnly, splitAttachmentImages, splitBareUrls, type MdInline } from "../../../../utils/markdown";
 import { AttachmentImage, ImageLightbox } from "../../../attachments";
 import { InternalLinkPill } from "./InternalLinkPill";
-import { RenderedMarkdown, wrapFormatted } from "./RenderedMarkdown";
+import { RenderedMarkdown, wrapFormatted, openExternal } from "./RenderedMarkdown";
 import "./InternalLinks.css";
 
 export interface RenderedNoteContentProps {
@@ -63,7 +63,27 @@ export const RenderedNoteContent: React.FC<RenderedNoteContentProps> = ({
                       />
                     </span>
                   ) : (
-                    <React.Fragment key={`part-${index}-${partIndex}`}>{part.text}</React.Fragment>
+                    <React.Fragment key={`part-${index}-${partIndex}`}>
+                      {splitBareUrls(part.text).map((piece, pieceIndex) =>
+                        piece.type === "url" ? (
+                          <a
+                            key={pieceIndex}
+                            className="md-link"
+                            href={piece.url}
+                            title={piece.url}
+                            rel="noopener noreferrer"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              void openExternal(piece.url);
+                            }}
+                          >
+                            {piece.url}
+                          </a>
+                        ) : (
+                          <React.Fragment key={pieceIndex}>{piece.text}</React.Fragment>
+                        ),
+                      )}
+                    </React.Fragment>
                   ),
                 )}
               </React.Fragment>
