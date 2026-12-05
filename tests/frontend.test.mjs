@@ -29081,7 +29081,8 @@ describe("Scroll tools: back-to-top, minimap and no scroll jump on insert", () =
 
   it("stops the textarea auto-grow from throwing the view to the top, and inserts where the user is looking", () => {
     const editor = read("src/features/notes/components/Editor/NoteEditor.tsx");
-    assert.match(editor, /useLayoutEffect\(\(\) => \{[\s\S]{0,400}previousScrollTop/);
+    assert.match(editor, /const fitTextarea = useCallback\(\(\) => \{[\s\S]{0,500}previousScrollTop/);
+    assert.match(editor, /useLayoutEffect\(\(\) => \{\s*fitTextarea\(\);/);
     assert.match(editor, /scroller\.scrollTop = previousScrollTop/);
     assert.match(editor, /focus\(\{ preventScroll: true \}\)/);
     assert.match(editor, /scroller\.clientHeight \* 0\.5/, "untouched cursor uses the middle of the visible area");

@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.10] - 2026-12-05
+
+### Fixed
+- The dim formatting tags no longer stay in place while the text scrolls: the editor text box is refitted whenever its width changes (scrollbar appearing, window resize, switching Edit/Preview) and never scrolls inside itself, so the tags always line up with the text.
+
+---
+
 ## [0.1.9] - 2026-12-05
 
 ### Added

@@ -349,6 +349,7 @@
 }
 
 .editor-body-wrap {
+  --ta-scroll: 0px; /* set from script if the textarea ever scrolls inside itself */
   flex: 1;
   display: flex;
   cursor: text;
@@ -674,8 +675,14 @@
 }
 
 /* Formatting tags drawn dim over the textarea; the solid background hides the tag text underneath. */
+/* The textarea grows with its text; it must never scroll inside itself (layers drawn over it would drift). */
+textarea.editor-content-area {
+  overflow: hidden;
+}
+
 .tag-overlay {
   position: absolute;
+  transform: translateY(var(--ta-scroll, 0px));
   inset: 0;
   z-index: 2;
   color: transparent;

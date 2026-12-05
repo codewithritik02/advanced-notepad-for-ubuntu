@@ -133,6 +133,7 @@
 /* Edit mode: matches are painted by a backdrop layer behind the transparent textarea. */
 .find-backdrop {
   position: absolute;
+  transform: translateY(var(--ta-scroll, 0px));
   inset: 0;
   color: transparent;
   pointer-events: none;

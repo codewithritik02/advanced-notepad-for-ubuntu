@@ -722,7 +722,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   // Measuring needs `height: auto`, which momentarily shrinks the whole document; the browser then
   // clamps the scroll position (usually to the top). The scroll offset is therefore restored, in a
   // layout effect so nothing visibly jumps.
-  useLayoutEffect(() => {
+  const fitTextarea = useCallback(() => {
     const textarea = contentRef.current;
     if (!textarea) return;
     const scroller = scrollAreaRef.current;
@@ -732,7 +732,28 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     if (scroller && scroller.scrollTop !== previousScrollTop) {
       scroller.scrollTop = previousScrollTop;
     }
-  }, [content]);
+  }, []);
+
+  // Also when the textarea is (re)created (switching Edit/Preview or notes), not only when the text changes.
+  useLayoutEffect(() => {
+    fitTextarea();
+  }, [content, viewMode, noteId, loadedNote?.id, fitTextarea]);
+
+  // The width changes without the text changing (a scrollbar appears, the window or panels resize, fonts
+  // load), which re-wraps the lines. Without a refit the textarea would get its own inner scrollbar and
+  // the layers drawn over/under it (dim tags, find highlights) would no longer line up with the text.
+  useEffect(() => {
+    const textarea = contentRef.current;
+    if (!textarea || typeof ResizeObserver === "undefined") return;
+    let lastWidth = textarea.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (textarea.clientWidth === lastWidth) return;
+      lastWidth = textarea.clientWidth;
+      fitTextarea();
+    });
+    observer.observe(textarea);
+    return () => observer.disconnect();
+  }, [fitTextarea, viewMode, noteId, loadedNote?.id]);
 
   // Core persistence worker function with snapshot isolation & generation checks
   const executeSave = useCallback(
@@ -2194,6 +2215,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 onChange={handleContentChange}
                 onFocus={() => setHistoryField("content")}
                 onKeyDown={handleContentKeyDown}
+                onScroll={(e) => {
+                  // Safety net: should the textarea ever scroll inside itself, the layers around it follow.
+                  e.currentTarget.parentElement?.style.setProperty("--ta-scroll", `${-e.currentTarget.scrollTop}px`);
+                }}
                 onSelect={handleRecordSelection}
                 onKeyUp={handleRecordSelection}
                 onMouseUp={handleRecordSelection}

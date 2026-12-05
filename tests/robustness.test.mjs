@@ -65,3 +65,13 @@ test('plain-text notes: web addresses become links, the rest stays as typed', ()
   assert.equal(splitBareUrls(big).filter((p) => p.type === 'url').length, 100000);
   assert.ok(performance.now() - start < 3000);
 });
+
+import fs from 'node:fs';
+
+test('the note textarea refits its height on width changes and never scrolls inside itself', () => {
+  const editor = fs.readFileSync(new URL('../src/features/notes/components/Editor/NoteEditor.tsx', import.meta.url), 'utf8');
+  assert.match(editor, /new ResizeObserver\(/);
+  assert.match(editor, /\[content, viewMode, noteId, loadedNote\?\.id, fitTextarea\]/);
+  const css = fs.readFileSync(new URL('../src/features/notes/components/Editor/EditorPlaceholder.css', import.meta.url), 'utf8');
+  assert.match(css, /textarea\.editor-content-area\s*\{\s*overflow:\s*hidden;/);
+});
