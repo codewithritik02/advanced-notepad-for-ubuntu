@@ -800,3 +800,77 @@ fn migration_010_note_description_validation_and_fast_update() {
         "List preview queries must not load or decrypt description"
     );
 }
+
+#[test]
+fn migration_010_description_encryption_migration_roundtrip() {
+    use personal_notepad_lib::storage::crypto::cipher::is_encrypted_string;
+    use personal_notepad_lib::storage::crypto::migration::MigrationService;
+    use personal_notepad_lib::storage::crypto::SecretBytes;
+
+    let fixture = TestAppDir::with_label("migration-010-enc-roundtrip");
+    let conn = fixture.open_migrated_database();
+    let dek = SecretBytes::new(vec![0x42u8; 32]);
+
+    let with_desc = NoteRepository::create(
+        &conn,
+        CreateNoteDto {
+            title: Some("Encrypted Desc Note".into()),
+            description: Some("Secret summary for this note".into()),
+            content: Some("Body text".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let empty_desc = NoteRepository::create(
+        &conn,
+        CreateNoteDto {
+            title: Some("Empty Desc Note".into()),
+            description: Some(String::new()),
+            content: Some("Plain body".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    // Migrate plaintext -> encrypted
+    MigrationService::migrate_notes(&conn, &dek).unwrap();
+
+    let raw_desc_with: String = conn
+        .query_row(
+            "SELECT description FROM notes WHERE id = ?1",
+            [&with_desc.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let raw_desc_empty: String = conn
+        .query_row(
+            "SELECT description FROM notes WHERE id = ?1",
+            [&empty_desc.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        is_encrypted_string(&raw_desc_with),
+        "Non-empty description must be encrypted at rest"
+    );
+    assert_eq!(
+        raw_desc_empty, "",
+        "Empty description should remain empty without ciphertext overhead"
+    );
+
+    let dec = NoteRepository::get_by_id_with_key(&conn, &with_desc.id, Some(&dek))
+        .unwrap()
+        .unwrap();
+    assert_eq!(dec.description, "Secret summary for this note");
+
+    // Migrate encrypted -> plaintext
+    MigrationService::decrypt_all_notes(&conn, &dek).unwrap();
+    let plain_after: String = conn
+        .query_row(
+            "SELECT description FROM notes WHERE id = ?1",
+            [&with_desc.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(plain_after, "Secret summary for this note");
+}
