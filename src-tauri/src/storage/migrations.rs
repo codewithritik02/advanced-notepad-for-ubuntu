@@ -1,7 +1,8 @@
 use crate::storage::errors::StorageError;
 use crate::storage::schema::{
     INITIAL_SCHEMA_SQL, MIGRATION_002_FTS5_SQL, MIGRATION_003_ATTACHMENTS_SCHEMA_SQL,
-    MIGRATION_004_TRASH_INDEXES_SQL, MIGRATION_005_HIDDEN_NOTES_SQL, NOTE_LIST_INDEXES_SQL,
+    MIGRATION_004_TRASH_INDEXES_SQL, MIGRATION_005_HIDDEN_NOTES_SQL, NOTE_LIST_HIDDEN_INDEXES_SQL,
+    NOTE_LIST_INDEXES_SQL,
 };
 use rusqlite::Connection;
 
@@ -78,6 +79,47 @@ pub fn validate_schema_version_compatibility(conn: &Connection) -> Result<i32, S
 /// Ensures note list composite indexes are present on the database (Phase 13, Task 9)
 pub fn ensure_performance_indexes(conn: &Connection) -> Result<(), StorageError> {
     conn.execute_batch(NOTE_LIST_INDEXES_SQL)?;
+    let has_is_hidden: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('notes') WHERE name = 'is_hidden')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
+    if has_is_hidden {
+        conn.execute_batch(NOTE_LIST_HIDDEN_INDEXES_SQL)?;
+    }
+
+    // Upgrade legacy FTS update trigger (which fired on every column update) to only fire when
+    // title or content changes, so pin/favorite/hidden/move/soft-delete skip FTS re-indexing.
+    let trigger_sql: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'notes_fts_au'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    if let Some(sql) = trigger_sql {
+        let lower = sql.to_ascii_lowercase();
+        if !lower.contains("update of title, content") {
+            let has_fts: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes_fts')",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap_or(false);
+            if has_fts {
+                conn.execute_batch(
+                    "DROP TRIGGER IF EXISTS notes_fts_au;
+                     CREATE TRIGGER notes_fts_au AFTER UPDATE OF title, content ON notes BEGIN
+                       INSERT INTO notes_fts(notes_fts, rowid, title, content) VALUES('delete', old.rowid, old.title, old.content);
+                       INSERT INTO notes_fts(rowid, title, content) VALUES (new.rowid, new.title, new.content);
+                     END;",
+                )?;
+            }
+        }
+    }
     Ok(())
 }
 

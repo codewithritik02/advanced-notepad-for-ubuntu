@@ -280,28 +280,31 @@ impl AttachmentRepository {
         conn: &Connection,
         note_ids: &[String],
     ) -> Result<std::collections::HashMap<String, usize>, StorageError> {
+        const CHUNK_SIZE: usize = 500;
+        let mut map = std::collections::HashMap::new();
         if note_ids.is_empty() {
-            return Ok(std::collections::HashMap::new());
+            return Ok(map);
         }
 
-        let placeholders = vec!["?"; note_ids.len()].join(",");
-        let sql = format!(
-            "SELECT note_id, COUNT(*) FROM attachments WHERE note_id IN ({}) GROUP BY note_id",
-            placeholders
-        );
+        for chunk in note_ids.chunks(CHUNK_SIZE) {
+            let placeholders = vec!["?"; chunk.len()].join(",");
+            let sql = format!(
+                "SELECT note_id, COUNT(*) FROM attachments WHERE note_id IN ({}) GROUP BY note_id",
+                placeholders
+            );
 
-        let mut stmt = conn.prepare(&sql)?;
-        let params: Vec<&dyn rusqlite::ToSql> = note_ids
-            .iter()
-            .map(|id| id as &dyn rusqlite::ToSql)
-            .collect();
+            let mut stmt = conn.prepare(&sql)?;
+            let params: Vec<&dyn rusqlite::ToSql> = chunk
+                .iter()
+                .map(|id| id as &dyn rusqlite::ToSql)
+                .collect();
 
-        let mut rows = stmt.query(params.as_slice())?;
-        let mut map = std::collections::HashMap::new();
-        while let Some(row) = rows.next()? {
-            let note_id: String = row.get(0)?;
-            let count: i64 = row.get(1)?;
-            map.insert(note_id, count.max(0) as usize);
+            let mut rows = stmt.query(params.as_slice())?;
+            while let Some(row) = rows.next()? {
+                let note_id: String = row.get(0)?;
+                let count: i64 = row.get(1)?;
+                map.insert(note_id, count.max(0) as usize);
+            }
         }
 
         Ok(map)

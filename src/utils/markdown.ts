@@ -111,6 +111,13 @@ function pushText(out: MdInline[], v: string): void {
   else out.push({ t: "text", v });
 }
 
+/** Counts consecutive occurrences of `ch` starting at `start` without allocating a substring. */
+function countCharRun(src: string, start: number, ch: string): number {
+  let len = 0;
+  while (start + len < src.length && src[start + len] === ch) len++;
+  return len;
+}
+
 /** Finds the `]` that closes the `[` at `open`, honouring nesting and escapes. */
 function findClosingBracket(src: string, open: number): number {
   let depth = 0;
@@ -122,9 +129,9 @@ function findClosingBracket(src: string, open: number): number {
     if (ch === "\\") {
       i++;
     } else if (ch === "`") {
-      const run = /^`+/.exec(src.slice(i))![0];
-      const end = src.indexOf(run, i + run.length);
-      if (end !== -1) i = end + run.length - 1;
+      const runLen = countCharRun(src, i, "`");
+      const end = src.indexOf(src.slice(i, i + runLen), i + runLen);
+      if (end !== -1) i = end + runLen - 1;
     } else if (ch === "[") {
       depth++;
     } else if (ch === "]") {
@@ -231,9 +238,15 @@ function parseFmtStyle(raw: string): FmtStyle | null {
   return out;
 }
 
+const CLOSING_TAG_RE_CACHE = new Map<string, RegExp>();
+
 /** Finds the matching `</tag>` for an already opened `<tag>` (same-name tags may nest). */
 function findClosingTag(src: string, tag: string, from: number): { index: number; length: number } | null {
-  const re = new RegExp(`<(/?)${tag}(?:\\s[^<>]*)?>`, "gi");
+  let re = CLOSING_TAG_RE_CACHE.get(tag);
+  if (!re) {
+    re = new RegExp(`<(/?)${tag}(?:\\s[^<>]*)?>`, "gi");
+    CLOSING_TAG_RE_CACHE.set(tag, re);
+  }
   re.lastIndex = from;
   let depth = 1;
   let m: RegExpExecArray | null;
@@ -324,9 +337,9 @@ function findCloser(src: string, delim: string, from: number): number {
       continue;
     }
     if (ch === "`") {
-      const run = /^`+/.exec(src.slice(i))![0];
-      const end = src.indexOf(run, i + run.length);
-      i = end === -1 ? i + run.length : end + run.length;
+      const runLen = countCharRun(src, i, "`");
+      const end = src.indexOf(src.slice(i, i + runLen), i + runLen);
+      i = end === -1 ? i + runLen : end + runLen;
       continue;
     }
     if (src.startsWith(delim, i)) {
@@ -401,20 +414,20 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
 
     // Inline code
     if (ch === "`") {
-      const run = /^`+/.exec(src.slice(i))![0];
-      const end = src.indexOf(run, i + run.length);
+      const runLen = countCharRun(src, i, "`");
+      const end = src.indexOf(src.slice(i, i + runLen), i + runLen);
       if (end !== -1) {
         flush(i);
-        let code = src.slice(i + run.length, end).replace(/\n/g, " ");
+        let code = src.slice(i + runLen, end).replace(/\n/g, " ");
         if (code.length > 2 && code.startsWith(" ") && code.endsWith(" ") && code.trim()) {
           code = code.slice(1, -1);
         }
         out.push({ t: "code", v: code });
-        i = end + run.length;
+        i = end + runLen;
         textStart = i;
         continue;
       }
-      i += run.length;
+      i += runLen;
       continue;
     }
 

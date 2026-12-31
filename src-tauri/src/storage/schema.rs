@@ -101,7 +101,7 @@ CREATE TRIGGER IF NOT EXISTS notes_fts_ad AFTER DELETE ON notes BEGIN
   INSERT INTO notes_fts(notes_fts, rowid, title, content) VALUES('delete', old.rowid, old.title, old.content);
 END;
 
-CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE ON notes BEGIN
+CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE OF title, content ON notes BEGIN
   INSERT INTO notes_fts(notes_fts, rowid, title, content) VALUES('delete', old.rowid, old.title, old.content);
   INSERT INTO notes_fts(rowid, title, content) VALUES (new.rowid, new.title, new.content);
 END;
@@ -160,6 +160,14 @@ CREATE INDEX IF NOT EXISTS idx_notes_notebook_list ON notes(notebook_id, is_dele
 
 -- 3. Covering index for favorite notes listing and sorting
 CREATE INDEX IF NOT EXISTS idx_notes_favorite_list ON notes(is_favorite, is_deleted, is_pinned DESC, modified_at DESC);
+"#;
+
+/// SQL DDL for visibility-aware covering indexes (applied only once `notes.is_hidden` exists)
+pub const NOTE_LIST_HIDDEN_INDEXES_SQL: &str = r#"
+CREATE INDEX IF NOT EXISTS idx_notes_list_visible_sort ON notes(is_deleted, is_hidden, is_pinned DESC, modified_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_notebook_visible_list ON notes(notebook_id, is_deleted, is_hidden, is_pinned DESC, modified_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_favorite_visible_list ON notes(is_favorite, is_deleted, is_hidden, is_pinned DESC, modified_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_trash_visible_lifecycle ON notes(is_deleted, is_hidden, deleted_at DESC);
 "#;
 
 /// Applies the initial schema to the provided database connection.

@@ -690,21 +690,24 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       }
 
       // Flush uncommitted dirty edits on component unmount
-      if (!closeInProgressRef.current && isDirtyRef.current && noteId) {
+      if (!closeInProgressRef.current && !isReadOnly && isDirtyRef.current && noteId) {
         const dataToFlush = { ...latestDataRef.current };
-        const titleToFlush = dataToFlush.title.trim() ? dataToFlush.title : "Untitled Note";
-        storageService.notes
-          .update(noteId, {
-            title: titleToFlush,
-            content: dataToFlush.content,
-            format: dataToFlush.format,
-          })
-          .then((updated) => {
-            onNoteUpdated?.(updated);
-          })
-          .catch((err) => {
-            logger.error("Failed to flush note changes on editor unmount", err, { noteId });
-          });
+        if (!validateNoteContent(dataToFlush.content)) {
+          isDirtyRef.current = false;
+          const titleToFlush = dataToFlush.title.trim() ? dataToFlush.title : "Untitled Note";
+          storageService.notes
+            .update(noteId, {
+              title: titleToFlush,
+              content: dataToFlush.content,
+              format: dataToFlush.format,
+            })
+            .then((updated) => {
+              onNoteUpdated?.(updated);
+            })
+            .catch((err) => {
+              logger.error("Failed to flush note changes on editor unmount", err, { noteId });
+            });
+        }
       }
 
       // Cache cursor and scroll position for this note
@@ -797,13 +800,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           });
         }
 
-        // Only commit revision if this response is not superseded by a newer save FOR THIS NOTE
-        if (rev >= latestPersistedRevisionRef.current) {
-          latestPersistedRevisionRef.current = rev;
-          onNoteUpdated?.(updated);
-
-          // ONLY update active editor UI state if the user is still actively editing this note!
-          if (activeFetchIdRef.current === targetNoteId) {
+        // Always inform the parent list of the persisted note, but only advance the
+        // editor's revision counter if the user is still editing this exact note.
+        if (activeFetchIdRef.current === targetNoteId) {
+          if (rev >= latestPersistedRevisionRef.current) {
+            latestPersistedRevisionRef.current = rev;
+            onNoteUpdated?.(updated);
             setLoadedNote(updated);
             setLastSavedAt(updated.modified_at);
 
@@ -815,6 +817,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               setEditorStatus("saved");
             }
           }
+        } else {
+          onNoteUpdated?.(updated);
         }
       } catch (err) {
         isDirtyRef.current = true;

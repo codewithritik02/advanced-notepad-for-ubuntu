@@ -75,16 +75,22 @@ export function useAutoLock({
 }: UseAutoLockOptions): UseAutoLockReturn {
   const [settings, setSettings] = useState<AutoLockSettings>(DEFAULT_AUTO_LOCK_SETTINGS);
 
+  const settingsRef = useRef<AutoLockSettings>(DEFAULT_AUTO_LOCK_SETTINGS);
   const lastActivityRef = useRef<number>(Date.now());
   const lastTickRef = useRef<number>(Date.now());
   const lastMouseMoveRecordRef = useRef<number>(0);
   const isLockingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
 
   // Load persisted settings on mount
   useEffect(() => {
     let isMounted = true;
     getAutoLockSettings().then((loaded) => {
       if (isMounted) {
+        settingsRef.current = loaded;
         setSettings(loaded);
       }
     });
@@ -97,22 +103,20 @@ export function useAutoLock({
     lastActivityRef.current = Date.now();
   }, []);
 
-  const updateSettings = useCallback(
-    async (partial: Partial<AutoLockSettings>) => {
-      setSettings((prev) => {
-        const next: AutoLockSettings = {
-          ...prev,
-          ...partial,
-        };
-        saveAutoLockSettings(next).catch((err) => {
-          logger.warn("Failed to persist auto-lock settings:", { error: String(err) });
-        });
-        return next;
-      });
-      lastActivityRef.current = Date.now();
-    },
-    []
-  );
+  const updateSettings = useCallback(async (partial: Partial<AutoLockSettings>) => {
+    const next: AutoLockSettings = {
+      ...settingsRef.current,
+      ...partial,
+    };
+    settingsRef.current = next;
+    setSettings(next);
+    lastActivityRef.current = Date.now();
+    try {
+      await saveAutoLockSettings(next);
+    } catch (err) {
+      logger.warn("Failed to persist auto-lock settings:", { error: String(err) });
+    }
+  }, []);
 
   const triggerLock = useCallback(
     async (reason: string) => {
@@ -171,8 +175,8 @@ export function useAutoLock({
       lastTickRef.current = now;
 
       // Sleep / Resume detection via timer drift:
-      // If the 2-second interval took > 10 seconds, the system was suspended or in sleep mode.
-      if (settings.lockOnSleep && timeSinceLastTick > 10000) {
+      // Threshold of 65s avoids false positives from 1-minute background timer throttling.
+      if (settings.lockOnSleep && timeSinceLastTick > 65_000) {
         triggerLock("System resumed from sleep or suspended state");
         return;
       }
@@ -193,7 +197,7 @@ export function useAutoLock({
         const idleTime = now - lastActivityRef.current;
         const timeSinceLastTick = now - lastTickRef.current;
 
-        if (settings.lockOnSleep && timeSinceLastTick > 10000) {
+        if (settings.lockOnSleep && timeSinceLastTick > 65_000) {
           triggerLock("System resumed from standby while hidden");
           return;
         }

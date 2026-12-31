@@ -246,35 +246,44 @@ impl TagRepository {
         conn: &Connection,
         note_ids: &[String],
     ) -> Result<std::collections::HashMap<String, Vec<String>>, StorageError> {
-        if note_ids.is_empty() {
-            return Ok(std::collections::HashMap::new());
-        }
-
-        let placeholders: Vec<String> = (1..=note_ids.len()).map(|i| format!("?{}", i)).collect();
-        let query = format!(
-            "SELECT nt.note_id, t.name
-             FROM note_tags nt
-             JOIN tags t ON t.id = nt.tag_id
-             JOIN notes n ON n.id = nt.note_id
-             WHERE n.is_deleted = 0 AND nt.note_id IN ({})
-             ORDER BY t.name ASC",
-            placeholders.join(", ")
-        );
-
-        let mut stmt = conn.prepare(&query)?;
-        let params: Vec<&dyn rusqlite::ToSql> = note_ids
-            .iter()
-            .map(|id| id as &dyn rusqlite::ToSql)
-            .collect();
+        const CHUNK_SIZE: usize = 500;
         let mut map: std::collections::HashMap<String, Vec<String>> =
             std::collections::HashMap::new();
-        let rows = stmt.query_map(rusqlite::params_from_iter(params), |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
+        if note_ids.is_empty() {
+            return Ok(map);
+        }
 
-        for r in rows {
-            let (note_id, tag_name) = r?;
-            map.entry(note_id).or_default().push(tag_name);
+        for chunk in note_ids.chunks(CHUNK_SIZE) {
+            let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("?{}", i)).collect();
+            let query = format!(
+                "SELECT nt.note_id, t.name
+                 FROM note_tags nt
+                 JOIN tags t ON t.id = nt.tag_id
+                 JOIN notes n ON n.id = nt.note_id
+                 WHERE n.is_deleted = 0 AND nt.note_id IN ({})
+                 ORDER BY t.name ASC",
+                placeholders.join(", ")
+            );
+
+            let mut stmt = conn.prepare(&query)?;
+            let params: Vec<&dyn rusqlite::ToSql> = chunk
+                .iter()
+                .map(|id| id as &dyn rusqlite::ToSql)
+                .collect();
+            let rows = stmt.query_map(rusqlite::params_from_iter(params), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+
+            for r in rows {
+                let (note_id, tag_name) = r?;
+                map.entry(note_id).or_default().push(tag_name);
+            }
+        }
+
+        if note_ids.len() > CHUNK_SIZE {
+            for tags in map.values_mut() {
+                tags.sort();
+            }
         }
 
         Ok(map)

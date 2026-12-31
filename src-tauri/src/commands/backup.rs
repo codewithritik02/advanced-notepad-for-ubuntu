@@ -12,27 +12,35 @@ use crate::storage::{
     Database, StoragePaths,
 };
 use std::path::Path;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Creates a consistent, verified manual or automatic backup of Personal Notepad data.
 #[tauri::command]
-pub fn create_backup(
+pub async fn create_backup(
     app: AppHandle,
-    state: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
     request: BackupCreateRequest,
 ) -> Result<BackupCreateResult, String> {
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
 
-    BackupService::create_backup(
-        &conn,
-        &paths,
-        request,
-        Some(|evt| {
-            let _ = app.emit("backup-progress", evt);
-        }),
-    )
-    .map_err(|e| e.user_friendly_message())
+        let emit_handle = app.clone();
+        let result = BackupService::create_backup(
+            &conn,
+            &paths,
+            request,
+            Some(|evt| {
+                let _ = emit_handle.emit("backup-progress", evt);
+            }),
+        )
+        .map_err(|e| e.user_friendly_message())?;
+
+        BackupSchedulerService::record_manual_backup_success(&conn, chrono::Utc::now());
+        Ok(result)
+    })
+    .await
+    .map_err(|e| format!("Backup task failed: {e}"))?
 }
 
 /// Retrieves persistent automatic backup settings (Phase 11, Task 10).
@@ -56,32 +64,37 @@ pub fn update_backup_settings(
 
 /// Evaluates automatic backup policy and executes backup if due (Phase 11, Task 11).
 #[tauri::command]
-pub fn check_and_run_automatic_backup(
+pub async fn check_and_run_automatic_backup(
     app: AppHandle,
-    state: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
     is_startup: bool,
 ) -> Result<Option<BackupCreateResult>, String> {
-    let conn = state.conn.lock().map_err(|e| e.to_string())?;
-    match BackupSchedulerService::check_and_run_backup(
-        &conn,
-        &paths,
-        is_startup,
-        Some(|evt| {
-            let _ = app.emit("backup-progress", evt);
-        }),
-    ) {
-        Ok(Some(result)) => {
-            let _ = app.emit("automatic-backup-completed", &result);
-            Ok(Some(result))
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let conn = state.conn.lock().map_err(|e| e.to_string())?;
+        let emit_handle = app.clone();
+        match BackupSchedulerService::check_and_run_backup(
+            &conn,
+            &paths,
+            is_startup,
+            Some(|evt| {
+                let _ = emit_handle.emit("backup-progress", evt);
+            }),
+        ) {
+            Ok(Some(result)) => {
+                let _ = app.emit("automatic-backup-completed", &result);
+                Ok(Some(result))
+            }
+            Ok(None) => Ok(None),
+            Err(err) => {
+                let msg = err.user_friendly_message();
+                let _ = app.emit("automatic-backup-failed", &msg);
+                Err(msg)
+            }
         }
-        Ok(None) => Ok(None),
-        Err(err) => {
-            let msg = err.user_friendly_message();
-            let _ = app.emit("automatic-backup-failed", &msg);
-            Err(msg)
-        }
-    }
+    })
+    .await
+    .map_err(|e| format!("Automatic backup task failed: {e}"))?
 }
 
 /// Retrieves the current persistent scheduler state (Phase 11, Task 11).
@@ -117,23 +130,33 @@ pub fn delete_managed_backup(
 
 /// Inspects and validates a backup archive before allowing restore (Phase 11, Task 14).
 #[tauri::command]
-pub fn validate_backup(
-    paths: State<'_, StoragePaths>,
+pub async fn validate_backup(
+    app: AppHandle,
     file_path: String,
 ) -> Result<BackupValidationResult, String> {
-    let archive_path = Path::new(file_path.trim());
-    BackupValidationService::validate_backup(archive_path, &paths)
-        .map_err(|e| e.user_friendly_message())
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths = app.state::<StoragePaths>();
+        let archive_path = Path::new(file_path.trim());
+        BackupValidationService::validate_backup(archive_path, &paths)
+            .map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Backup validation task failed: {e}"))?
 }
 
 /// Generates a comprehensive, non-destructive restore preview for a candidate backup archive (Phase 11, Task 15).
 #[tauri::command]
-pub fn preview_restore(
-    paths: State<'_, StoragePaths>,
+pub async fn preview_restore(
+    app: AppHandle,
     file_path: String,
 ) -> Result<RestorePreviewResult, String> {
-    let archive_path = Path::new(file_path.trim());
-    RestoreService::preview_restore(archive_path, &paths).map_err(|e| e.user_friendly_message())
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths = app.state::<StoragePaths>();
+        let archive_path = Path::new(file_path.trim());
+        RestoreService::preview_restore(archive_path, &paths).map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Restore preview task failed: {e}"))?
 }
 
 /// Creates an immediate, verified pre-restore recovery checkpoint of current working data (Phase 11, Task 16).
@@ -164,24 +187,34 @@ pub fn get_latest_recovery_checkpoint(
 
 /// Safely extracts candidate backup archive into an isolated staging location and verifies contents (Phase 11, Task 17).
 #[tauri::command]
-pub fn stage_restore_archive(
-    paths: State<'_, StoragePaths>,
+pub async fn stage_restore_archive(
+    app: AppHandle,
     file_path: String,
 ) -> Result<StagedRestoreSummary, String> {
-    let archive_path = Path::new(file_path.trim());
-    RestoreService::stage_restore_archive(archive_path, &paths)
-        .map_err(|e| e.user_friendly_message())
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths = app.state::<StoragePaths>();
+        let archive_path = Path::new(file_path.trim());
+        RestoreService::stage_restore_archive(archive_path, &paths)
+            .map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Stage restore task failed: {e}"))?
 }
 
 /// Applies required database schema migrations on a staged database before activation (Phase 11, Task 18).
 #[tauri::command]
-pub fn migrate_staged_database(
-    paths: State<'_, StoragePaths>,
+pub async fn migrate_staged_database(
+    app: AppHandle,
     staging_dir: String,
 ) -> Result<StagedMigrationResult, String> {
-    let staging_path = Path::new(staging_dir.trim());
-    RestoreService::migrate_staged_database(staging_path, &paths)
-        .map_err(|e| e.user_friendly_message())
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths = app.state::<StoragePaths>();
+        let staging_path = Path::new(staging_dir.trim());
+        RestoreService::migrate_staged_database(staging_path, &paths)
+            .map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Migrate staged database task failed: {e}"))?
 }
 
 /// Cleans up an isolated restore staging directory after restore completion or cancellation (Phase 11, Task 17).
@@ -197,28 +230,33 @@ pub fn cleanup_staged_restore(
 
 /// Safely replaces active database and attachments with verified backup data, with automated rollback on failure (Phase 11, Task 19).
 #[tauri::command]
-pub fn execute_restore(
+pub async fn execute_restore(
     app: AppHandle,
-    state: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, crate::storage::crypto::CryptoSession>,
     request: BackupRestoreRequest,
 ) -> Result<BackupRestoreResult, String> {
-    let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
-    let res = RestoreService::execute_restore(
-        &mut conn,
-        &paths,
-        request,
-        Some(|evt| {
-            let _ = app.emit("backup-progress", evt);
-        }),
-    )
-    .map_err(|e| e.user_friendly_message())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<crate::storage::crypto::CryptoSession>();
+        let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
+        let emit_handle = app.clone();
+        let res = RestoreService::execute_restore(
+            &mut conn,
+            &paths,
+            request,
+            Some(|evt| {
+                let _ = emit_handle.emit("backup-progress", evt);
+            }),
+        )
+        .map_err(|e| e.user_friendly_message())?;
 
-    // Phase 12, Task 19: Immediately refresh crypto session state from the restored database
-    let _ = session.refresh_from_database(&conn, &paths);
+        // Phase 12, Task 19: Immediately refresh crypto session state from the restored database
+        let _ = session.refresh_from_database(&conn, &paths);
 
-    Ok(res)
+        Ok(res)
+    })
+    .await
+    .map_err(|e| format!("Restore task failed: {e}"))?
 }
 
 /// Checks and recovers previous interrupted restore operation if an unexpected shutdown occurred (Phase 11, Task 19).

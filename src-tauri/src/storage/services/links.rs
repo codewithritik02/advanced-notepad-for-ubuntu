@@ -72,9 +72,13 @@ impl LinkParser {
             return results;
         }
 
-        // Fast pre-filter: if text doesn't contain protocol substring, return immediately
-        let lower = content.to_ascii_lowercase();
-        if !lower.contains(INTERNAL_LINK_PROTOCOL_PREFIX) {
+        // Fast zero-allocation pre-filter: skip scanning if protocol substring is absent
+        let proto_bytes = INTERNAL_LINK_PROTOCOL_PREFIX.as_bytes();
+        let has_proto = content
+            .as_bytes()
+            .windows(proto_bytes.len())
+            .any(|w| w.eq_ignore_ascii_case(proto_bytes));
+        if !has_proto {
             return results;
         }
 
@@ -479,47 +483,39 @@ impl InternalLinkService {
         Ok(backlinks)
     }
 
-    /// Extracts a safe snippet of text around a link for backlink preview.
+    /// Extracts a safe snippet of text around a link for backlink preview without allocating
+    /// a `Vec` over the entire note content.
     fn extract_snippet(content: &str, start_idx: usize, end_idx: usize) -> String {
         const SNIPPET_RADIUS: usize = 40;
-        let char_indices: Vec<(usize, char)> = content.char_indices().collect();
-        if char_indices.is_empty() {
+        if content.is_empty() {
             return String::new();
         }
+        let safe_start = content.floor_char_boundary(start_idx.min(content.len()));
+        let safe_end = content.ceil_char_boundary(end_idx.min(content.len())).max(safe_start);
 
-        let start_char_pos = char_indices
-            .iter()
-            .position(|&(b, _)| b >= start_idx)
-            .unwrap_or(0);
-        let end_char_pos = char_indices
-            .iter()
-            .position(|&(b, _)| b >= end_idx)
-            .unwrap_or(char_indices.len());
-
-        let prefix_start = start_char_pos.saturating_sub(SNIPPET_RADIUS);
-        let suffix_end = (end_char_pos + SNIPPET_RADIUS).min(char_indices.len());
-
-        let prefix: String = char_indices[prefix_start..start_char_pos]
-            .iter()
-            .map(|&(_, c)| c)
-            .collect();
-        let link_text: String = char_indices[start_char_pos..end_char_pos]
-            .iter()
-            .map(|&(_, c)| c)
-            .collect();
-        let suffix: String = char_indices[end_char_pos..suffix_end]
-            .iter()
-            .map(|&(_, c)| c)
-            .collect();
+        let mut prefix_start = safe_start;
+        for (count, (idx, _)) in content[..safe_start].char_indices().rev().enumerate() {
+            prefix_start = idx;
+            if count + 1 >= SNIPPET_RADIUS {
+                break;
+            }
+        }
+        let mut suffix_end = safe_end;
+        for (count, (rel_idx, ch)) in content[safe_end..].char_indices().enumerate() {
+            suffix_end = safe_end + rel_idx + ch.len_utf8();
+            if count + 1 >= SNIPPET_RADIUS {
+                break;
+            }
+        }
 
         let mut snippet = String::new();
         if prefix_start > 0 {
             snippet.push_str("… ");
         }
-        snippet.push_str(prefix.trim_start());
-        snippet.push_str(&link_text);
-        snippet.push_str(suffix.trim_end());
-        if suffix_end < char_indices.len() {
+        snippet.push_str(content[prefix_start..safe_start].trim_start());
+        snippet.push_str(&content[safe_start..safe_end]);
+        snippet.push_str(content[safe_end..suffix_end].trim_end());
+        if suffix_end < content.len() {
             snippet.push_str(" …");
         }
 

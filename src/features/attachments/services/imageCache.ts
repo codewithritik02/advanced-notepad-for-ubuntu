@@ -102,7 +102,14 @@ export function createImageCache(deps: ImageCacheDeps) {
     if (entry) drop(id, entry);
   };
 
-  return { acquire, invalidate, size: () => entries.size };
+  /** Immediately revoke and clear all cached image URLs (for example when locking the app). */
+  const clear = () => {
+    for (const [id, entry] of Array.from(entries.entries())) {
+      drop(id, entry);
+    }
+  };
+
+  return { acquire, invalidate, clear, size: () => entries.size };
 }
 
 export const attachmentImageCache = createImageCache({

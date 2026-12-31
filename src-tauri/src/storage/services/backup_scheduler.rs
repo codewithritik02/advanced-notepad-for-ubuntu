@@ -276,6 +276,23 @@ impl BackupSchedulerService {
         }
     }
 
+    /// Clears automatic-backup failure pause state after a successful manual backup so users
+    /// can recover cleanly without editing the settings table.
+    pub fn record_manual_backup_success(conn: &Connection, now: DateTime<Utc>) {
+        if let Ok(mut state) = Self::get_state(conn) {
+            if state.failure_count > 0
+                || state.last_error_message.is_some()
+                || state.last_failure_category.is_some()
+            {
+                state.failure_count = 0;
+                state.last_error_message = None;
+                state.last_failure_category = None;
+                state.last_successful_at = Some(now.to_rfc3339());
+                let _ = Self::save_state(conn, &state);
+            }
+        }
+    }
+
     /// Evaluates scheduling state and executes an automatic backup if due.
     ///
     /// Guarantees:

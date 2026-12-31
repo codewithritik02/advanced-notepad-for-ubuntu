@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::storage::crypto::{ChangePasswordDto, CryptoSession, SetupEncryptionDto, UnlockDto};
 use crate::storage::{Database, StoragePaths};
@@ -71,36 +71,43 @@ pub fn get_encryption_status(
 }
 
 #[tauri::command]
-pub fn setup_encryption(
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
+pub async fn setup_encryption(
+    app: AppHandle,
     dto: SetupEncryptionDto,
 ) -> Result<EncryptionSetupResult, String> {
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let conn = db.conn.lock().map_err(|e| e.to_string())?;
 
-    let meta = session
-        .setup_encryption(&conn, &paths, dto)
-        .map_err(|e| e.user_friendly_message())?;
+        let meta = session
+            .setup_encryption(&conn, &paths, dto)
+            .map_err(|e| e.user_friendly_message())?;
 
-    Ok(EncryptionSetupResult {
-        success: true,
-        format_version: meta.format_version,
-        algorithm: meta.cipher_algorithm,
-        message: "Encryption has been successfully enabled. A verified pre-migration backup checkpoint was saved."
-            .to_string(),
+        Ok(EncryptionSetupResult {
+            success: true,
+            format_version: meta.format_version,
+            algorithm: meta.cipher_algorithm,
+            message: "Encryption has been successfully enabled. A verified pre-migration backup checkpoint was saved."
+                .to_string(),
+        })
     })
+    .await
+    .map_err(|e| format!("Encryption setup task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn unlock_application(
-    session: State<'_, CryptoSession>,
-    dto: UnlockDto,
-) -> Result<bool, String> {
-    session
-        .unlock(dto)
-        .map(|_| true)
-        .map_err(|e| e.user_friendly_message())
+pub async fn unlock_application(app: AppHandle, dto: UnlockDto) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<CryptoSession>();
+        session
+            .unlock(dto)
+            .map(|_| true)
+            .map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Unlock task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -115,57 +122,69 @@ pub fn lock_application(
 }
 
 #[tauri::command]
-pub fn change_encryption_password(
-    db: State<'_, Database>,
-    session: State<'_, CryptoSession>,
+pub async fn change_encryption_password(
+    app: AppHandle,
     dto: ChangePasswordDto,
 ) -> Result<bool, String> {
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let session = app.state::<CryptoSession>();
+        let conn = db.conn.lock().map_err(|e| e.to_string())?;
 
-    session
-        .change_password(&conn, dto)
-        .map(|_| true)
-        .map_err(|e| e.user_friendly_message())
+        session
+            .change_password(&conn, dto)
+            .map(|_| true)
+            .map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Password change task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn rollback_interrupted_migration(
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
-) -> Result<String, String> {
-    let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
-    session
-        .rollback_interrupted_migration(&mut conn, &paths)
-        .map_err(|e| e.user_friendly_message())
+pub async fn rollback_interrupted_migration(app: AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
+        session
+            .rollback_interrupted_migration(&mut conn, &paths)
+            .map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Migration rollback task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn resume_interrupted_migration(
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
-    dto: UnlockDto,
-) -> Result<bool, String> {
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    session
-        .resume_interrupted_migration(&conn, &paths, &dto.password)
-        .map(|_| true)
-        .map_err(|e| e.user_friendly_message())
+pub async fn resume_interrupted_migration(app: AppHandle, dto: UnlockDto) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let conn = db.conn.lock().map_err(|e| e.to_string())?;
+        session
+            .resume_interrupted_migration(&conn, &paths, &dto.password)
+            .map(|_| true)
+            .map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Migration resume task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn disable_encryption(
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
-    dto: UnlockDto,
-) -> Result<bool, String> {
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    session
-        .disable_encryption(&conn, &paths, &dto.password)
-        .map(|_| true)
-        .map_err(|e| e.user_friendly_message())
+pub async fn disable_encryption(app: AppHandle, dto: UnlockDto) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let conn = db.conn.lock().map_err(|e| e.to_string())?;
+        session
+            .disable_encryption(&conn, &paths, &dto.password)
+            .map(|_| true)
+            .map_err(|e| e.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Disable encryption task failed: {e}"))?
 }
 
 #[tauri::command]

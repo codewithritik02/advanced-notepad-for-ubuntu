@@ -79,25 +79,35 @@ pub fn rewrite_attachment_links(content: &str, assets: &[(String, String)]) -> S
     result
 }
 
-/// Sanitized folder names of a notebook and its ancestors, outermost first.
-fn notebook_folder_segments(conn: &Connection, notebook_id: Option<&str>) -> Vec<String> {
-    let mut segments = Vec::new();
-    let mut visited = std::collections::HashSet::new();
-    let mut current = notebook_id.map(str::to_string);
-    while let Some(id) = current {
-        if !visited.insert(id.clone()) {
-            break; // defensive: never loop on a corrupt hierarchy
-        }
-        match NotebookRepository::get_by_id(conn, &id) {
-            Ok(Some(nb)) => {
-                segments.push(ImportExportService::sanitize_filename(&nb.name));
-                current = nb.parent_id;
+/// Sanitized folder names of a notebook and its ancestors, outermost first (cached per export).
+fn notebook_folder_segments<'a>(
+    conn: &Connection,
+    notebook_id: Option<&str>,
+    cache: &'a mut std::collections::HashMap<String, Vec<String>>,
+) -> &'a [String] {
+    let Some(nb_id) = notebook_id else {
+        return &[];
+    };
+    if !cache.contains_key(nb_id) {
+        let mut segments = Vec::new();
+        let mut visited = std::collections::HashSet::new();
+        let mut current = Some(nb_id.to_string());
+        while let Some(id) = current {
+            if !visited.insert(id.clone()) {
+                break; // defensive: never loop on a corrupt hierarchy
             }
-            _ => break,
+            match NotebookRepository::get_by_id(conn, &id) {
+                Ok(Some(nb)) => {
+                    segments.push(ImportExportService::sanitize_filename(&nb.name));
+                    current = nb.parent_id;
+                }
+                _ => break,
+            }
         }
+        segments.reverse();
+        cache.insert(nb_id.to_string(), segments);
     }
-    segments.reverse();
-    segments
+    cache.get(nb_id).map(Vec::as_slice).unwrap_or(&[])
 }
 
 /// Folder paths already taken in the archive (lowercased).
@@ -208,9 +218,11 @@ impl ImportExportService {
         let mut results = Vec::new();
         let (mut exported, mut failed, mut cancelled) = (0usize, 0usize, 0usize);
         let mut folders = FolderNames::default();
+        let mut nb_cache: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
         // Every notebook folder in the archive, so a note folder never merges into one.
         for meta in &preview.notes {
-            let segments = notebook_folder_segments(conn, meta.notebook_id.as_deref());
+            let segments = notebook_folder_segments(conn, meta.notebook_id.as_deref(), &mut nb_cache);
             for depth in 1..=segments.len() {
                 folders
                     .notebook_dirs
@@ -239,6 +251,7 @@ impl ImportExportService {
                     options,
                     &meta.id,
                     &mut folders,
+                    &mut nb_cache,
                 ) {
                     Ok(skipped_assets) => {
                         exported += 1;
@@ -316,10 +329,11 @@ impl ImportExportService {
         options: zip::write::SimpleFileOptions,
         note_id: &str,
         folders: &mut FolderNames,
+        nb_cache: &mut std::collections::HashMap<String, Vec<String>>,
     ) -> Result<usize, StorageError> {
         let note = NoteRepository::get_by_id_with_key(conn, note_id, dek)?
             .ok_or_else(|| StorageError::Validation("The note no longer exists.".to_string()))?;
-        let dir = notebook_folder_segments(conn, note.notebook_id.as_deref()).join("/");
+        let dir = notebook_folder_segments(conn, note.notebook_id.as_deref(), nb_cache).join("/");
         let prefix = if dir.is_empty() {
             String::new()
         } else {

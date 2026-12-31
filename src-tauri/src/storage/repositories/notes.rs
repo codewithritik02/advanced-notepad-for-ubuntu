@@ -5,6 +5,13 @@ use crate::storage::models::{
 };
 use rusqlite::{params, Connection, Row};
 
+/// Truncates a string in place to at most `max_chars` Unicode scalar values in O(max_chars) time.
+fn truncate_chars_in_place(value: &mut String, max_chars: usize) {
+    if let Some((byte_idx, _)) = value.char_indices().nth(max_chars) {
+        value.truncate(byte_idx);
+    }
+}
+
 pub struct NoteRepository;
 
 impl NoteRepository {
@@ -367,15 +374,10 @@ impl NoteRepository {
                 n.modified_at,
                 n.deleted_at,
                 n.is_favorite,
-                COALESCE(att.att_count, 0) AS attachment_count,
+                (SELECT COUNT(*) FROM attachments a WHERE a.note_id = n.id) AS attachment_count,
                 n.is_hidden
             FROM notes n
             LEFT JOIN notebooks nb ON n.notebook_id = nb.id
-            LEFT JOIN (
-                SELECT note_id, COUNT(*) AS att_count
-                FROM attachments
-                GROUP BY note_id
-            ) att ON n.id = att.note_id
             WHERE n.is_deleted = 1
         "#,
         );
@@ -585,9 +587,7 @@ impl NoteRepository {
         while let Some(row) = rows.next()? {
             let mut note = Self::map_row_with_key(row, dek)?;
             if let Some(max_len) = options.content_limit {
-                if note.content.chars().count() > max_len {
-                    note.content = note.content.chars().take(max_len).collect();
-                }
+                truncate_chars_in_place(&mut note.content, max_len);
             }
             notes.push(note);
         }
@@ -837,6 +837,75 @@ impl NoteRepository {
         Ok(updated)
     }
 
+    /// Updates a single boolean flag column without decrypting, re-encrypting, or rewriting
+    /// title/content (and without triggering FTS5 re-indexing).
+    fn set_bool_flag_with_key(
+        conn: &Connection,
+        id: &str,
+        column: &'static str,
+        value: bool,
+        dek: Option<&SecretBytes>,
+    ) -> Result<Note, StorageError> {
+        let is_deleted: bool = conn
+            .query_row(
+                "SELECT is_deleted FROM notes WHERE id = ?1",
+                params![id],
+                |r| Ok(r.get::<_, i32>(0)? != 0),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    StorageError::NotFound(format!("Note with id '{id}' not found"))
+                }
+                other => StorageError::Database(other),
+            })?;
+
+        if is_deleted {
+            return Err(StorageError::Validation(
+                "Cannot update a note that is in the trash. Restore it first.".to_string(),
+            ));
+        }
+
+        let now = chrono::Utc::now().to_rfc3339();
+        let sql = format!("UPDATE notes SET {column} = ?1, modified_at = ?2 WHERE id = ?3");
+        conn.execute(&sql, params![if value { 1 } else { 0 }, now, id])?;
+
+        Self::get_by_id_with_key(conn, id, dek)?
+            .ok_or_else(|| StorageError::NotFound(format!("Note with id '{id}' not found")))
+    }
+
+    /// Toggles a single boolean flag column without double-decrypting or re-encrypting content.
+    fn toggle_bool_flag_with_key(
+        conn: &Connection,
+        id: &str,
+        column: &'static str,
+        dek: Option<&SecretBytes>,
+    ) -> Result<Note, StorageError> {
+        let query = format!("SELECT {column}, is_deleted FROM notes WHERE id = ?1");
+        let (current, is_deleted): (bool, bool) = conn
+            .query_row(&query, params![id], |r| {
+                Ok((r.get::<_, i32>(0)? != 0, r.get::<_, i32>(1)? != 0))
+            })
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    StorageError::NotFound(format!("Note with id '{id}' not found"))
+                }
+                other => StorageError::Database(other),
+            })?;
+
+        if is_deleted {
+            return Err(StorageError::Validation(
+                "Cannot update a note that is in the trash. Restore it first.".to_string(),
+            ));
+        }
+
+        let now = chrono::Utc::now().to_rfc3339();
+        let sql = format!("UPDATE notes SET {column} = ?1, modified_at = ?2 WHERE id = ?3");
+        conn.execute(&sql, params![if !current { 1 } else { 0 }, now, id])?;
+
+        Self::get_by_id_with_key(conn, id, dek)?
+            .ok_or_else(|| StorageError::NotFound(format!("Note with id '{id}' not found")))
+    }
+
     pub fn set_favorite(
         conn: &Connection,
         id: &str,
@@ -851,15 +920,7 @@ impl NoteRepository {
         is_favorite: bool,
         dek: Option<&SecretBytes>,
     ) -> Result<Note, StorageError> {
-        Self::update_with_key(
-            conn,
-            id,
-            UpdateNoteDto {
-                is_favorite: Some(is_favorite),
-                ..Default::default()
-            },
-            dek,
-        )
+        Self::set_bool_flag_with_key(conn, id, "is_favorite", is_favorite, dek)
     }
 
     pub fn toggle_favorite(conn: &Connection, id: &str) -> Result<Note, StorageError> {
@@ -871,9 +932,7 @@ impl NoteRepository {
         id: &str,
         dek: Option<&SecretBytes>,
     ) -> Result<Note, StorageError> {
-        let note = Self::get_by_id_with_key(conn, id, dek)?
-            .ok_or_else(|| StorageError::NotFound(format!("Note with id '{id}' not found")))?;
-        Self::set_favorite_with_key(conn, id, !note.is_favorite, dek)
+        Self::toggle_bool_flag_with_key(conn, id, "is_favorite", dek)
     }
 
     pub fn set_pinned(conn: &Connection, id: &str, is_pinned: bool) -> Result<Note, StorageError> {
@@ -886,15 +945,7 @@ impl NoteRepository {
         is_pinned: bool,
         dek: Option<&SecretBytes>,
     ) -> Result<Note, StorageError> {
-        Self::update_with_key(
-            conn,
-            id,
-            UpdateNoteDto {
-                is_pinned: Some(is_pinned),
-                ..Default::default()
-            },
-            dek,
-        )
+        Self::set_bool_flag_with_key(conn, id, "is_pinned", is_pinned, dek)
     }
 
     pub fn toggle_pinned(conn: &Connection, id: &str) -> Result<Note, StorageError> {
@@ -906,9 +957,7 @@ impl NoteRepository {
         id: &str,
         dek: Option<&SecretBytes>,
     ) -> Result<Note, StorageError> {
-        let note = Self::get_by_id_with_key(conn, id, dek)?
-            .ok_or_else(|| StorageError::NotFound(format!("Note with id '{id}' not found")))?;
-        Self::set_pinned_with_key(conn, id, !note.is_pinned, dek)
+        Self::toggle_bool_flag_with_key(conn, id, "is_pinned", dek)
     }
 
     pub fn set_hidden(conn: &Connection, id: &str, is_hidden: bool) -> Result<Note, StorageError> {
@@ -921,15 +970,7 @@ impl NoteRepository {
         is_hidden: bool,
         dek: Option<&SecretBytes>,
     ) -> Result<Note, StorageError> {
-        Self::update_with_key(
-            conn,
-            id,
-            UpdateNoteDto {
-                is_hidden: Some(is_hidden),
-                ..Default::default()
-            },
-            dek,
-        )
+        Self::set_bool_flag_with_key(conn, id, "is_hidden", is_hidden, dek)
     }
 
     pub fn toggle_hidden(conn: &Connection, id: &str) -> Result<Note, StorageError> {
@@ -941,9 +982,7 @@ impl NoteRepository {
         id: &str,
         dek: Option<&SecretBytes>,
     ) -> Result<Note, StorageError> {
-        let note = Self::get_by_id_with_key(conn, id, dek)?
-            .ok_or_else(|| StorageError::NotFound(format!("Note with id '{id}' not found")))?;
-        Self::set_hidden_with_key(conn, id, !note.is_hidden, dek)
+        Self::toggle_bool_flag_with_key(conn, id, "is_hidden", dek)
     }
 
     pub fn list_favorites(conn: &Connection) -> Result<Vec<Note>, StorageError> {
@@ -1020,9 +1059,7 @@ impl NoteRepository {
         while let Some(row) = rows.next()? {
             let mut note = Self::map_row_with_key(row, dek)?;
             if let Some(max_len) = content_limit {
-                if note.content.chars().count() > max_len {
-                    note.content = note.content.chars().take(max_len).collect();
-                }
+                truncate_chars_in_place(&mut note.content, max_len);
             }
             notes.push(note);
         }
@@ -1104,9 +1141,7 @@ impl NoteRepository {
         while let Some(row) = rows.next()? {
             let mut note = Self::map_row_with_key(row, dek)?;
             if let Some(max_len) = content_limit {
-                if note.content.chars().count() > max_len {
-                    note.content = note.content.chars().take(max_len).collect();
-                }
+                truncate_chars_in_place(&mut note.content, max_len);
             }
             notes.push(note);
         }

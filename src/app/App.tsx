@@ -10,6 +10,7 @@ import { useTheme } from "../hooks/useTheme";
 import { useDisplaySettings } from "../hooks/useDisplaySettings";
 import { useSidebarPin } from "../hooks/useSidebarPin";
 import { useOpenFiles } from "../hooks/useOpenFiles";
+import { attachmentImageCache } from "../features/attachments/services/imageCache";
 import "./App.css";
 import { useRecentNotes } from "../hooks/useRecentNotes";
 import type { OpenFilesReport } from "../services/storage/openFiles";
@@ -164,34 +165,6 @@ export function App() {
     }
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (display.showHiddenNotes) {
-      setVisibleRecentNotes(recents.recent);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    setVisibleRecentNotes(recents.recent.filter((entry) => entry.file));
-    void Promise.all(
-      recents.recent.map(async (entry) => {
-        if (entry.file) return entry;
-        try {
-          const note = await storageService.notes.get(entry.id);
-          return note && !note.is_hidden ? entry : null;
-        } catch {
-          return null;
-        }
-      })
-    ).then((entries) => {
-      if (!cancelled) setVisibleRecentNotes(entries.filter((entry) => entry !== null));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [display.showHiddenNotes, recents.recent]);
-
   const {
     query: searchQuery,
     setQuery: setSearchQuery,
@@ -244,6 +217,42 @@ export function App() {
     title?: string;
   } | null>(null);
   const [dismissedBackupCodes, setDismissedBackupCodes] = useState<Set<string>>(new Set());
+  const dismissedBackupCodesRef = useRef<Set<string>>(dismissedBackupCodes);
+  useEffect(() => {
+    dismissedBackupCodesRef.current = dismissedBackupCodes;
+  }, [dismissedBackupCodes]);
+
+  useEffect(() => {
+    if (!isStorageReady || isAppLocked) {
+      setVisibleRecentNotes([]);
+      return;
+    }
+    let cancelled = false;
+    if (display.showHiddenNotes) {
+      setVisibleRecentNotes(recents.recent);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setVisibleRecentNotes(recents.recent.filter((entry) => entry.file));
+    void Promise.all(
+      recents.recent.map(async (entry) => {
+        if (entry.file) return entry;
+        try {
+          const note = await storageService.notes.get(entry.id);
+          return note && !note.is_hidden ? entry : null;
+        } catch {
+          return null;
+        }
+      })
+    ).then((entries) => {
+      if (!cancelled) setVisibleRecentNotes(entries.filter((entry) => entry !== null));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isStorageReady, isAppLocked, display.showHiddenNotes, recents.recent]);
   const [restoreProgress, setRestoreProgress] = useState<BackupProgressEvent | null>(null);
   const [restoreOperationId, setRestoreOperationId] = useState<string | null>(null);
   const [isCancellingRestore, setIsCancellingRestore] = useState<boolean>(false);
@@ -293,14 +302,21 @@ export function App() {
     setIsBackupListOpen(false);
     setIsManageTagsOpen(false);
 
-    // 5. Clear sensitive in-memory note selection and cached notes
+    // 5. Clear sensitive in-memory note selection, cached notes, metadata, and image blobs
+    activeLoadRequestIdRef.current += 1;
+    attachmentImageCache.clear();
+    navigationHistory.clearHistory();
     setSelectedNoteId(null);
     setNotes([]);
     setExternalDocs([]);
+    setNoteCounts({});
+    setTagCounts({});
+    setNoteTagsMap({});
+    setVisibleRecentNotes([]);
 
     // 6. Transition to dedicated UnlockScreen
     setIsAppLocked(true);
-  }, [handleFlushPendingSave, cancelPendingDebounce, clearSearch]);
+  }, [handleFlushPendingSave, cancelPendingDebounce, clearSearch, navigationHistory]);
 
   const {
     settings: autoLockSettings,
@@ -394,7 +410,7 @@ export function App() {
     createTag,
     renameTag,
     deleteTag,
-  } = useTags(isStorageReady);
+  } = useTags(isStorageReady && !isAppLocked);
 
   // Tags associated with the currently selected note (Task 16, 38)
   const {
@@ -436,7 +452,7 @@ export function App() {
     moveNotebook,
     renameNotebook,
     deleteNotebook,
-  } = useNotebooks(isStorageReady);
+  } = useNotebooks(isStorageReady && !isAppLocked);
 
   // Notebook tree expansion and navigation state (Task 9 & 10)
   const {
@@ -582,7 +598,7 @@ export function App() {
           const actionableWarn = health.warnings.find(
             (w) =>
               (w.level === "warning" || w.level === "critical") &&
-              !dismissedBackupCodes.has(w.code)
+              !dismissedBackupCodesRef.current.has(w.code)
           );
           if (actionableWarn) {
             setBackupAlert({
@@ -609,15 +625,19 @@ export function App() {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [isStorageReady, isAppLocked, dismissedBackupCodes]);
+  }, [isStorageReady, isAppLocked]);
 
   // Load global notebook, section, and tag note counts
   const refreshNoteCounts = useCallback(async () => {
     if (!isStorageReady || isAppLocked) return;
     try {
-      const noteCounts = display.showHiddenNotes
-        ? await storageService.notes.getNoteCounts(true)
-        : await storageService.notes.getNoteCounts();
+      const [noteCounts, countsByTag, tagsMap] = await Promise.all([
+        display.showHiddenNotes
+          ? storageService.notes.getNoteCounts(true)
+          : storageService.notes.getNoteCounts(),
+        storageService.tags.getTagNoteCounts(display.showHiddenNotes),
+        storageService.tags.getAllNotesTags(display.showHiddenNotes),
+      ]);
       const counts: Record<string, number> = {
         "all-notes": noteCounts.total,
         "favorites": noteCounts.favorites,
@@ -627,11 +647,7 @@ export function App() {
       };
 
       setNoteCounts(counts);
-
-      const countsByTag = await storageService.tags.getTagNoteCounts(display.showHiddenNotes);
       setTagCounts(countsByTag);
-
-      const tagsMap = await storageService.tags.getAllNotesTags(display.showHiddenNotes);
       setNoteTagsMap(tagsMap);
     } catch {
       // Non-fatal for badge counters

@@ -160,7 +160,11 @@ impl AttachmentService {
                 rusqlite::params![&attachment.note_id],
                 |r| r.get(0),
             )
-            .unwrap_or(false);
+            .map_err(|e| {
+                AttachmentError::FileOperationFailed(format!(
+                    "Failed to verify parent note status: {e}"
+                ))
+            })?;
         if is_parent_deleted {
             return Err(AttachmentError::InvalidRequest(
                 "Cannot remove attachments from a deleted note. Restore it first.".to_string(),

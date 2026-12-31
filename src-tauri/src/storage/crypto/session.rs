@@ -245,22 +245,25 @@ impl CryptoSession {
             None,
         );
 
-        let mut guard = self.state.write().unwrap();
-        let metadata = match &*guard {
-            SessionState::Locked(m) => m.clone(),
-            SessionState::Unlocked { metadata, .. } => metadata.clone(),
-            SessionState::Disabled => return Err(CryptoError::NotEnabled),
-            SessionState::InterruptedMigration(_) => {
-                let err = CryptoError::MigrationError(
-                    "Cannot unlock: storage is in an interrupted migration state. Restore from a pre-migration backup checkpoint.".to_string(),
-                );
-                record_security_event(
-                    SecurityEventCode::UnlockFailed,
-                    SecurityLogLevel::Warning,
-                    "Unlock rejected: storage is in interrupted migration state",
-                    Some("migration_interrupted"),
-                );
-                return Err(err);
+        // Snapshot metadata under a brief read lock so Argon2id KDF never blocks readers.
+        let metadata = {
+            let guard = self.state.read().unwrap();
+            match &*guard {
+                SessionState::Locked(m) => m.clone(),
+                SessionState::Unlocked { metadata, .. } => metadata.clone(),
+                SessionState::Disabled => return Err(CryptoError::NotEnabled),
+                SessionState::InterruptedMigration(_) => {
+                    let err = CryptoError::MigrationError(
+                        "Cannot unlock: storage is in an interrupted migration state. Restore from a pre-migration backup checkpoint.".to_string(),
+                    );
+                    record_security_event(
+                        SecurityEventCode::UnlockFailed,
+                        SecurityLogLevel::Warning,
+                        "Unlock rejected: storage is in interrupted migration state",
+                        Some("migration_interrupted"),
+                    );
+                    return Err(err);
+                }
             }
         };
 
@@ -300,7 +303,20 @@ impl CryptoSession {
             }
         };
 
-        *guard = SessionState::Unlocked { metadata, dek };
+        // Re-check state under write lock in case encryption was disabled or interrupted mid-unlock.
+        let mut guard = self.state.write().unwrap();
+        match &*guard {
+            SessionState::Locked(_) | SessionState::Unlocked { .. } => {
+                *guard = SessionState::Unlocked { metadata, dek };
+            }
+            SessionState::Disabled => return Err(CryptoError::NotEnabled),
+            SessionState::InterruptedMigration(_) => {
+                return Err(CryptoError::MigrationError(
+                    "Cannot unlock: storage is in an interrupted migration state. Restore from a pre-migration backup checkpoint.".to_string(),
+                ));
+            }
+        }
+        drop(guard);
         record_security_event(
             SecurityEventCode::UnlockSucceeded,
             SecurityLogLevel::Info,

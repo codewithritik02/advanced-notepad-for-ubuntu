@@ -48,8 +48,10 @@ pub fn get_storage_info(paths: State<'_, StoragePaths>) -> Result<StorageInfo, S
 #[tauri::command]
 pub fn get_note_counts(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     include_hidden: Option<bool>,
 ) -> Result<crate::storage::models::NoteCountsDto, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     NoteRepository::get_note_counts_with_options(&conn, include_hidden.unwrap_or(false))
         .map_err(|e| e.to_string())
@@ -339,13 +341,22 @@ pub fn list_favorite_notes(
 }
 
 #[tauri::command]
-pub fn list_notebooks(db: State<'_, Database>) -> Result<Vec<Notebook>, String> {
+pub fn list_notebooks(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+) -> Result<Vec<Notebook>, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     NotebookRepository::list(&conn).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn get_notebook(db: State<'_, Database>, id: String) -> Result<Option<Notebook>, String> {
+pub fn get_notebook(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    id: String,
+) -> Result<Option<Notebook>, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     NotebookRepository::get_by_id(&conn, &id).map_err(|e| e.user_friendly_message())
 }
@@ -353,8 +364,10 @@ pub fn get_notebook(db: State<'_, Database>, id: String) -> Result<Option<Notebo
 #[tauri::command]
 pub fn create_notebook(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     dto: CreateNotebookDto,
 ) -> Result<Notebook, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     NotebookRepository::create(&conn, dto).map_err(|e| e.user_friendly_message())
 }
@@ -362,9 +375,11 @@ pub fn create_notebook(
 #[tauri::command]
 pub fn update_notebook(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     id: String,
     dto: UpdateNotebookDto,
 ) -> Result<Notebook, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     NotebookRepository::update(&conn, &id, dto).map_err(|e| e.user_friendly_message())
 }
@@ -372,46 +387,78 @@ pub fn update_notebook(
 #[tauri::command]
 pub fn move_notebook(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     id: String,
     new_parent_id: Option<String>,
 ) -> Result<Notebook, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     NotebookRepository::move_notebook(&conn, &id, new_parent_id.as_deref())
         .map_err(|e| e.user_friendly_message())
 }
 
 #[tauri::command]
-pub fn delete_notebook(db: State<'_, Database>, id: String) -> Result<bool, String> {
+pub fn delete_notebook(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    id: String,
+) -> Result<bool, String> {
+    let _dek = get_active_dek(&session)?;
     let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
     NotebookRepository::delete(&mut conn, &id).map_err(|e| e.user_friendly_message())
 }
 
 #[tauri::command]
-pub fn list_tags(db: State<'_, Database>) -> Result<Vec<Tag>, String> {
+pub fn list_tags(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+) -> Result<Vec<Tag>, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::list(&conn).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn get_tag(db: State<'_, Database>, id: String) -> Result<Option<Tag>, String> {
+pub fn get_tag(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    id: String,
+) -> Result<Option<Tag>, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::get_by_id(&conn, &id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn create_tag(db: State<'_, Database>, name: String) -> Result<Tag, String> {
+pub fn create_tag(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    name: String,
+) -> Result<Tag, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::create(&conn, &name).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn update_tag(db: State<'_, Database>, id: String, dto: UpdateTagDto) -> Result<Tag, String> {
+pub fn update_tag(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    id: String,
+    dto: UpdateTagDto,
+) -> Result<Tag, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::update(&conn, &id, dto).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn delete_tag(db: State<'_, Database>, id: String) -> Result<bool, String> {
+pub fn delete_tag(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    id: String,
+) -> Result<bool, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::delete(&conn, &id).map_err(|e| e.to_string())
 }
@@ -419,9 +466,11 @@ pub fn delete_tag(db: State<'_, Database>, id: String) -> Result<bool, String> {
 #[tauri::command]
 pub fn add_note_tag(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     note_id: String,
     tag_id: String,
 ) -> Result<(), String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::add_tag_to_note(&conn, &note_id, &tag_id).map_err(|e| e.to_string())
 }
@@ -429,15 +478,22 @@ pub fn add_note_tag(
 #[tauri::command]
 pub fn remove_note_tag(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     note_id: String,
     tag_id: String,
 ) -> Result<(), String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::remove_tag_from_note(&conn, &note_id, &tag_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn get_note_tags(db: State<'_, Database>, note_id: String) -> Result<Vec<Tag>, String> {
+pub fn get_note_tags(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    note_id: String,
+) -> Result<Vec<Tag>, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::get_tags_for_note(&conn, &note_id).map_err(|e| e.to_string())
 }
@@ -445,9 +501,11 @@ pub fn get_note_tags(db: State<'_, Database>, note_id: String) -> Result<Vec<Tag
 #[tauri::command]
 pub fn set_note_tags(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     note_id: String,
     tag_ids: Vec<String>,
 ) -> Result<Vec<Tag>, String> {
+    let _dek = get_active_dek(&session)?;
     let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::set_tags_for_note(&mut conn, &note_id, &tag_ids).map_err(|e| e.to_string())
 }
@@ -481,8 +539,10 @@ pub fn get_notes_for_tag(
 #[tauri::command]
 pub fn get_tag_note_counts(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     include_hidden: Option<bool>,
 ) -> Result<std::collections::HashMap<String, usize>, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::get_tag_note_counts_with_options(&conn, include_hidden.unwrap_or(false))
         .map_err(|e| e.to_string())
@@ -491,8 +551,10 @@ pub fn get_tag_note_counts(
 #[tauri::command]
 pub fn get_all_notes_tags(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     include_hidden: Option<bool>,
 ) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::get_all_notes_tag_names_with_options(&conn, include_hidden.unwrap_or(false))
         .map_err(|e| e.to_string())
@@ -501,8 +563,10 @@ pub fn get_all_notes_tags(
 #[tauri::command]
 pub fn get_tags_for_notes(
     db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
     note_ids: Vec<String>,
 ) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     TagRepository::get_tags_for_notes(&conn, &note_ids).map_err(|e| e.to_string())
 }
@@ -519,7 +583,12 @@ pub fn get_note_metadata(
 }
 
 #[tauri::command]
-pub fn get_note_notebook_path(db: State<'_, Database>, note_id: String) -> Result<String, String> {
+pub fn get_note_notebook_path(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    note_id: String,
+) -> Result<String, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
     NoteRepository::get_notebook_path(&conn, &note_id).map_err(|e| e.to_string())
 }
@@ -764,7 +833,12 @@ pub fn read_attachment_image(
 
 /// Returns the number of attachments associated with a note (Phase 7, Task 19).
 #[tauri::command]
-pub fn get_attachment_count(db: State<'_, Database>, note_id: String) -> Result<usize, String> {
+pub fn get_attachment_count(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    note_id: String,
+) -> Result<usize, String> {
+    let _dek = get_active_dek(&session)?;
     let trimmed_note_id = note_id.trim();
     if trimmed_note_id.is_empty() {
         return Ok(0);
@@ -784,7 +858,9 @@ pub fn get_attachment_count(db: State<'_, Database>, note_id: String) -> Result<
 pub fn check_attachment_consistency(
     db: State<'_, Database>,
     paths: State<'_, StoragePaths>,
+    session: State<'_, CryptoSession>,
 ) -> Result<AttachmentConsistencyReport, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db
         .conn
         .lock()

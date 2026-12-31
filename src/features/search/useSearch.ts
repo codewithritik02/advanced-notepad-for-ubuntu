@@ -78,6 +78,10 @@ export function useSearch(options: UseSearchOptions = {}): UseSearchResult {
         return;
       }
 
+      // Claim request ID before awaiting autosave flush so a concurrent clearSearch()
+      // or newer query cannot be overridden by a stale "zombie" search.
+      const currentReqId = ++requestIdRef.current;
+
       // Task 54: Flush pending autosaves before searching to ensure FTS consistency
       if (onBeforeSearchRef.current) {
         try {
@@ -87,8 +91,11 @@ export function useSearch(options: UseSearchOptions = {}): UseSearchResult {
         }
       }
 
+      if (currentReqId !== requestIdRef.current) {
+        return;
+      }
+
       const startTime = performance.now();
-      const currentReqId = ++requestIdRef.current;
       setSearchState({ status: "searching", query: trimmed });
 
       try {

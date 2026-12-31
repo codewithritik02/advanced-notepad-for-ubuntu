@@ -323,7 +323,7 @@ impl SearchRepository {
               INSERT INTO notes_fts(notes_fts, rowid, title, content) VALUES('delete', old.rowid, old.title, old.content);
             END;
 
-            CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE ON notes BEGIN
+            CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE OF title, content ON notes BEGIN
               INSERT INTO notes_fts(notes_fts, rowid, title, content) VALUES('delete', old.rowid, old.title, old.content);
               INSERT INTO notes_fts(rowid, title, content) VALUES (new.rowid, new.title, new.content);
             END;
@@ -711,49 +711,108 @@ fn is_unicode_punctuation_or_quote(c: char) -> bool {
     )
 }
 
-/// Generates a safe plain-text preview snippet centered around the matching query term
+/// Generates a safe plain-text preview snippet centered around the matching query term.
+/// Avoids allocating a full `Vec<char>` of the entire note and locates matches case-insensitively
+/// on the original string's char boundaries to prevent Unicode case-folding offset drift.
 pub fn generate_snippet(content: &str, query: &str, max_len: usize) -> Option<String> {
     if content.trim().is_empty() || query.trim().is_empty() {
         return None;
     }
 
-    let lower_content = content.to_lowercase();
-    let lower_query = query.to_lowercase();
+    let query_lower = query.to_lowercase();
+    let query_chars = query.chars().count();
+    let half_window = (max_len.saturating_sub(query_chars)) / 2;
 
-    if let Some(pos) = lower_content.find(&lower_query) {
-        // Calculate char slice window around match
-        let chars: Vec<char> = content.chars().collect();
-        let char_pos = lower_content[..pos].chars().count();
-        let query_char_len = query.chars().count();
+    // Locate matching byte range directly on original `content` by checking lowercased chars
+    let match_range: Option<(usize, usize)> = if content.is_ascii() && query.is_ascii() {
+        content
+            .to_ascii_lowercase()
+            .find(&query_lower)
+            .map(|pos| (pos, pos + query.len()))
+    } else {
+        let mut found = None;
+        let query_lower_chars: Vec<char> = query_lower.chars().collect();
+        if !query_lower_chars.is_empty() {
+            for (byte_idx, ch) in content.char_indices() {
+                let mut matched_len = 0;
+                // Expand this char's lowercase mapping and compare against query
+                if ch.to_lowercase().next() == Some(query_lower_chars[0]) {
+                    let rest = &content[byte_idx..];
+                    let mut end_byte = byte_idx;
+                    let mut ok = true;
+                    for (rel_idx, rch) in rest.char_indices() {
+                        for lch in rch.to_lowercase() {
+                            if matched_len >= query_lower_chars.len() {
+                                break;
+                            }
+                            if lch != query_lower_chars[matched_len] {
+                                ok = false;
+                                break;
+                            }
+                            matched_len += 1;
+                        }
+                        end_byte = byte_idx + rel_idx + rch.len_utf8();
+                        if !ok || matched_len >= query_lower_chars.len() {
+                            break;
+                        }
+                    }
+                    if ok && matched_len == query_lower_chars.len() {
+                        found = Some((byte_idx, end_byte));
+                        break;
+                    }
+                }
+            }
+        }
+        found
+    };
 
-        let half_window = (max_len.saturating_sub(query_char_len)) / 2;
-        let start = char_pos.saturating_sub(half_window);
-        let end = (char_pos + query_char_len + half_window).min(chars.len());
+    if let Some((match_start, match_end)) = match_range {
+        // Walk backward up to `half_window` chars from `match_start`
+        let mut start = match_start;
+        for (count, (idx, _)) in content[..match_start].char_indices().rev().enumerate() {
+            start = idx;
+            if count + 1 >= half_window {
+                break;
+            }
+        }
+        // Walk forward up to `half_window` chars from `match_end`
+        let mut end = match_end;
+        for (count, (rel_idx, ch)) in content[match_end..].char_indices().enumerate() {
+            end = match_end + rel_idx + ch.len_utf8();
+            if count + 1 >= half_window {
+                break;
+            }
+        }
 
         let mut snippet = String::new();
         if start > 0 {
             snippet.push_str("...");
         }
-
-        let slice: String = chars[start..end].iter().collect();
-        // Collapse whitespace in snippet for clean display
-        let clean_slice: String = slice.split_whitespace().collect::<Vec<_>>().join(" ");
+        let clean_slice = content[start..end]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         snippet.push_str(&clean_slice);
-
-        if end < chars.len() {
+        if end < content.len() {
             snippet.push_str("...");
         }
 
         Some(snippet)
     } else {
         // Fallback: start of content if query matched title rather than body
-        let chars: Vec<char> = content.chars().collect();
-        let end = max_len.min(chars.len());
-        let slice: String = chars[..end].iter().collect();
-        let clean_slice = slice.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut end = content.len();
+        let mut truncated = false;
+        if let Some((idx, _)) = content.char_indices().nth(max_len) {
+            end = idx;
+            truncated = true;
+        }
+        let clean_slice = content[..end]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if clean_slice.is_empty() {
             None
-        } else if end < chars.len() {
+        } else if truncated {
             Some(format!("{}...", clean_slice))
         } else {
             Some(clean_slice)

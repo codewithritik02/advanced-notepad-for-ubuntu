@@ -282,7 +282,23 @@ pub fn ensure_external_table(conn: &Connection) -> rusqlite::Result<()> {
 /// Forgets the external documents that were not pinned (called once at startup).
 pub fn prune_unpinned_external(conn: &Connection) {
     if ensure_external_table(conn).is_ok() {
+        let removed_ids: Vec<String> = conn
+            .prepare("SELECT id FROM external_documents WHERE pinned = 0")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get::<_, String>(0))
+                    .map(|rows| rows.filter_map(Result::ok).collect())
+            })
+            .unwrap_or_default();
         let _ = conn.execute("DELETE FROM external_documents WHERE pinned = 0", []);
+        if !removed_ids.is_empty() {
+            if let Ok(mut guard) = KNOWN_MTIMES.lock() {
+                if let Some(map) = guard.as_mut() {
+                    for id in removed_ids {
+                        map.remove(&id);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -358,9 +374,16 @@ pub fn get_external_document(
 /// Forgets the document. The file on disk is never touched.
 pub fn close_external_document(conn: &Connection, id: &str) -> Result<bool, String> {
     ensure_external_table(conn).map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM external_documents WHERE id = ?1", [id])
+    let removed = conn
+        .execute("DELETE FROM external_documents WHERE id = ?1", [id])
         .map(|n| n > 0)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if let Ok(mut guard) = KNOWN_MTIMES.lock() {
+        if let Some(map) = guard.as_mut() {
+            map.remove(id);
+        }
+    }
+    Ok(removed)
 }
 
 fn register_external(conn: &Connection, canonical: &Path) -> Result<ExternalDocument, String> {
