@@ -14102,9 +14102,9 @@ fn test_phase12_task_20_import_export_search_attachments_integration() {
         .expect("Resolve safe path failed");
     assert!(stored_att_file.exists());
     let stored_bytes = fs::read(&stored_att_file).expect("Read stored attachment failed");
-    assert_eq!(
-        stored_bytes[0], 0x01,
-        "Stored attachment must start with version byte 0x01"
+    assert!(
+        personal_notepad_lib::storage::crypto::is_v2_encrypted_file_header(&stored_bytes),
+        "Stored attachment must start with streaming v2 envelope header"
     );
     assert!(
         !stored_bytes
@@ -14319,9 +14319,9 @@ fn test_phase12_task_21_disable_encryption_and_decryption_workflow() {
         .expect("Resolve safe path failed");
     assert!(stored_att_path.exists());
     let stored_att_bytes = fs::read(&stored_att_path).expect("Read stored attachment failed");
-    assert_eq!(
-        stored_att_bytes[0], 0x01,
-        "Stored attachment envelope must start with 0x01"
+    assert!(
+        personal_notepad_lib::storage::crypto::is_v2_encrypted_file_header(&stored_att_bytes),
+        "Stored attachment envelope must start with streaming v2 envelope header"
     );
     assert!(!stored_att_bytes
         .windows(att_payload.len())
@@ -15328,7 +15328,9 @@ fn test_task_10_search_performance_and_index_consistency() {
         // Document and verify performance characteristic: LIKE with leading wildcard cannot use B-Tree seek for title/content
         // It uses idx_notes_trash_lifecycle on is_deleted and scans all active notes linearly (O(N) performance limitation).
         assert!(
-            plan_str.contains("idx_notes_trash_lifecycle") || plan_str.contains("SCAN notes"),
+            plan_str.contains("idx_notes_is_deleted")
+                || plan_str.contains("idx_notes_trash_lifecycle")
+                || plan_str.contains("SCAN notes"),
             "Fallback LIKE query uses is_deleted index and scans active notes (O(N) limitation): got {}", plan_str
         );
     }

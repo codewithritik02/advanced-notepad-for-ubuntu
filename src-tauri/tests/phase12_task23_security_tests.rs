@@ -619,9 +619,9 @@ fn test_storage_protected_attachment_storage_and_verification() {
         .expect("Resolve path failed");
     assert!(disk_path.exists(), "Attachment file must exist on disk");
     let disk_bytes = fs::read(&disk_path).expect("Read attachment from disk failed");
-    assert_eq!(
-        disk_bytes[0], 0x01,
-        "Disk file must start with version byte 0x01"
+    assert!(
+        personal_notepad_lib::storage::crypto::is_v2_encrypted_file_header(&disk_bytes),
+        "Disk file must start with streaming v2 envelope header"
     );
     let disk_str = String::from_utf8_lossy(&disk_bytes);
     assert!(
@@ -1017,10 +1017,13 @@ fn test_migration_successful_from_unencrypted_installation() {
     assert!(is_encrypted_string(&t2));
     assert!(is_encrypted_string(&c2));
 
-    // 4. Verify attachment on disk starts with 0x01
+    // 4. Verify attachment on disk uses streaming v2 encrypted envelope
     let att_file = storage.resolve_safe_path(&att.relative_path).unwrap();
     let att_bytes = fs::read(&att_file).expect("Read att failed");
-    assert_eq!(att_bytes[0], 0x01);
+    assert!(
+        personal_notepad_lib::storage::crypto::is_v2_encrypted_file_header(&att_bytes),
+        "Attachment file must start with streaming v2 envelope header"
+    );
 
     // 5. Verify reading with active DEK recovers exact original content
     let n1_dec = NoteRepository::get_by_id_with_key(&conn, &note1.id, Some(&dek))

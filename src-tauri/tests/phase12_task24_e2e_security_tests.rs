@@ -244,7 +244,10 @@ fn test_scenario_a_enable_encryption_end_to_end() {
             .resolve_safe_path(&att_disk_entry.relative_path)
             .unwrap();
         let att_disk_bytes = fs::read(&att_disk_path).unwrap();
-        assert_eq!(att_disk_bytes[0], 0x01);
+        assert!(
+            personal_notepad_lib::storage::crypto::is_v2_encrypted_file_header(&att_disk_bytes),
+            "Attachment file must start with streaming v2 envelope header"
+        );
         let disk_text = String::from_utf8_lossy(&att_disk_bytes);
         assert!(!disk_text.contains("classified blueprint data"));
     }
