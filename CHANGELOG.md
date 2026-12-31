@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.12] - 2026-12-31
+
+### Added
+- Notebook tree **Focus / Drill-down mode** via hover action icon or right-click **Focus here**, with a compact breadcrumb bar (`‹`, `…` overflow menu for earlier parent folders, clickable parent crumb, full active folder name) that resets nested children to depth 0.
+
+### Changed
+- Reclaimed ~45px of horizontal width on every idle notebook tree row by rendering row actions as a hover/focus overlay and hiding the count badge on hover.
+- Tightened notebook tree indentation (`6 + Math.min(depth, 4) * 10px`), compacted chevrons, and added subtle vertical hierarchy guide lines (`data-guide-depth`).
+
+---
+
 ## [0.1.11] - 2026-12-31
 
 ### Added
