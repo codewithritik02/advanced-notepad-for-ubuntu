@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.13] - 2026-12-31
+
+### Added
+- Editable **Description** field directly below the note title (auto-growing textarea, up to **500 words**, live subtle counter `X / 500 words`, warning/error styling, autosave/close-time validation).
+- Additive SQLite schema migration **v10** (`notes.description TEXT NOT NULL DEFAULT ''`) with AAD-bound encryption support (`notes:{id}:description`) and full crypto-migration roundtrip handling.
+- **Note Details Modal** opened from the header Info button (reusing shared `Modal`, displays Description word count when non-empty, closes on `Esc`/backdrop/`×`).
+
+### Changed
+- Removed inline `Updated / Created / Format` metadata strip and inline collapsible `NOTE DETAILS` box from the editor body, along with all dead CSS/state/helpers.
+- Optimized description-only updates to skip re-encrypting the note body/preview and avoid firing the `notes_fts_au` FTS5 trigger; list preview queries intentionally skip `description`.
+- Shared zero-allocation `countWords()` helper across note length stats and description validation.
+
+---
+
 ## [0.1.12] - 2026-12-31
 
 ### Added
