@@ -617,3 +617,49 @@ fn corrupted_database_is_detected_without_modifying_or_replacing_original_bytes(
     );
     assert!(fixture.paths.database_file.is_file());
 }
+
+#[test]
+fn migration_008_query_plans_use_expected_indexes() {
+    let fixture = TestAppDir::with_label("v8-query-plans");
+    let conn = fixture.open_migrated_database();
+
+    let explain = |sql: &str| -> String {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let details: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        details.join(" | ")
+    };
+
+    let tag_plan = explain("SELECT id FROM tags WHERE LOWER(name) = LOWER('work')");
+    assert!(
+        tag_plan.contains("idx_tags_lower_name") && !tag_plan.contains("SCAN tags"),
+        "Expected tag lookup to use idx_tags_lower_name, got: {tag_plan}"
+    );
+
+    let list_plan = explain(
+        "SELECT id FROM notes WHERE is_deleted = 0 AND is_hidden = 0 ORDER BY is_pinned DESC, modified_at DESC, id ASC LIMIT 50",
+    );
+    assert!(
+        list_plan.contains("idx_notes_list_visible_sort_v2") && !list_plan.contains("TEMP B-TREE"),
+        "Expected list query to avoid TEMP B-TREE via idx_notes_list_visible_sort_v2, got: {list_plan}"
+    );
+
+    let trash_plan = explain(
+        "SELECT n.id FROM notes n LEFT JOIN notebooks nb ON n.notebook_id = nb.id WHERE n.is_deleted = 1 AND n.is_hidden = 0 ORDER BY COALESCE(n.deleted_at, n.modified_at) DESC, n.id ASC LIMIT 50",
+    );
+    assert!(
+        trash_plan.contains("idx_notes_trash_visible_order") && !trash_plan.contains("TEMP B-TREE"),
+        "Expected trash query to avoid TEMP B-TREE via idx_notes_trash_visible_order, got: {trash_plan}"
+    );
+
+    let tag_notes_plan = explain(
+        "SELECT n.id FROM note_tags nt CROSS JOIN notes n ON n.id = nt.note_id WHERE nt.tag_id = 't1' AND n.is_deleted = 0 AND n.is_hidden = 0 ORDER BY n.is_pinned DESC, n.modified_at DESC, n.id ASC LIMIT 50",
+    );
+    assert!(
+        tag_notes_plan.contains("idx_note_tags_tag_id"),
+        "Expected tag filter query to start from idx_note_tags_tag_id, got: {tag_notes_plan}"
+    );
+}

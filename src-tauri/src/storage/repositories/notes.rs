@@ -1279,8 +1279,8 @@ impl NoteRepository {
                 "SELECT n.id, n.title, n.preview, n.format, n.notebook_id, n.created_at, n.modified_at,
                         n.is_favorite, n.is_pinned, n.is_deleted, n.deleted_at, n.is_hidden,
                         CASE WHEN n.preview IS NULL THEN n.content ELSE NULL END
-                 FROM notes n
-                 JOIN note_tags nt ON nt.note_id = n.id
+                 FROM note_tags nt
+                 CROSS JOIN notes n ON n.id = nt.note_id
                  WHERE nt.tag_id = ?1
                    AND n.is_deleted = 0",
             )
@@ -1288,8 +1288,8 @@ impl NoteRepository {
             String::from(
                 "SELECT n.id, n.title, n.content, n.format, n.notebook_id, n.created_at, n.modified_at,
                         n.is_favorite, n.is_pinned, n.is_deleted, n.deleted_at, n.is_hidden
-                 FROM notes n
-                 JOIN note_tags nt ON nt.note_id = n.id
+                 FROM note_tags nt
+                 CROSS JOIN notes n ON n.id = nt.note_id
                  WHERE nt.tag_id = ?1
                    AND n.is_deleted = 0",
             )

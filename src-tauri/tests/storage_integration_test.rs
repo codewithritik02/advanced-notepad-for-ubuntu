@@ -17874,7 +17874,7 @@ fn test_phase13_task_21_audit_memory_resource_cleanup_and_long_sessions() {
         .unwrap();
     assert_eq!(
         cache_size, DEFAULT_CACHE_SIZE_KB,
-        "SQLite page cache must be strictly bounded to ~2MB (-2000 KB)"
+        "SQLite page cache must match DEFAULT_CACHE_SIZE_KB (~8MB / -8000 KB)"
     );
 
     let busy_timeout: i32 = conn

@@ -25,8 +25,8 @@ pub const DEFAULT_SYNCHRONOUS: &str = "NORMAL";
 /// cascades (e.g. note_tags, attachments, notebook hierarchy) are strictly enforced.
 pub const DEFAULT_FOREIGN_KEYS: &str = "ON";
 
-/// Cache size in kibibytes (-2000 = ~2MB).
-pub const DEFAULT_CACHE_SIZE_KB: i32 = -2000;
+/// Cache size in kibibytes (-8000 = ~8MB).
+pub const DEFAULT_CACHE_SIZE_KB: i32 = -8000;
 
 /// Central thread-safe Database state for Tauri application.
 /// Holds the primary write connection alongside an optional read-only WAL connection so read

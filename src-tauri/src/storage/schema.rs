@@ -166,6 +166,15 @@ ALTER TABLE notes ADD COLUMN preview TEXT;
 ALTER TABLE notes ADD COLUMN content_chars INTEGER NOT NULL DEFAULT 0;
 "#;
 
+/// SQL DDL for query plan and index polish (Migration 008, additive indexes only)
+pub const MIGRATION_008_QUERY_PLAN_INDEXES_SQL: &str = r#"
+CREATE INDEX IF NOT EXISTS idx_tags_lower_name ON tags(LOWER(name));
+CREATE INDEX IF NOT EXISTS idx_notes_list_visible_sort_v2 ON notes(is_deleted, is_hidden, is_pinned DESC, modified_at DESC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_notes_notebook_visible_list_v2 ON notes(notebook_id, is_deleted, is_hidden, is_pinned DESC, modified_at DESC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_notes_favorite_visible_list_v2 ON notes(is_favorite, is_deleted, is_hidden, is_pinned DESC, modified_at DESC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_notes_trash_visible_order ON notes(is_deleted, is_hidden, COALESCE(deleted_at, modified_at) DESC, id ASC);
+"#;
+
 /// SQL DDL for Note listing and ordering optimization (Phase 13, Task 9)
 pub const NOTE_LIST_INDEXES_SQL: &str = r#"
 -- 1. Covering index for active notes listing and sorting
