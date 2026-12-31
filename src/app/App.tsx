@@ -89,6 +89,8 @@ import {
 import { UnlockScreen } from "../features/security";
 import { useAutoLock } from "../features/security";
 import { useBackupAlerts } from "./hooks/useBackupAlerts";
+import { useTagActions } from "./hooks/useTagActions";
+import { useNotebookActions } from "./hooks/useNotebookActions";
 
 interface NotePageContext {
   navId: NavItemId;
@@ -426,13 +428,6 @@ export function App() {
     setCreateTagModal({ isOpen: true });
   }, []);
 
-  const handleCreateTag = useCallback(
-    async (name: string) => {
-      await createTag(name);
-    },
-    [createTag]
-  );
-
   // Real SQLite notebooks managed through dedicated feature hook
   const {
     notebooks,
@@ -633,37 +628,18 @@ export function App() {
     }
   }, [isStorageReady, isAppLocked, display.showHiddenNotes, refreshTagsForNoteIds]);
 
-  const handleRenameTag = useCallback(
-    async (id: string, newName: string) => {
-      await renameTag(id, newName);
-      await refreshNoteCounts();
-      if (selectedNoteId) {
-        await loadNoteTags();
-      }
-    },
-    [renameTag, refreshNoteCounts, selectedNoteId, loadNoteTags]
-  );
-
-  const handleDeleteTag = useCallback(
-    async (id: string) => {
-      if (inFlightMutationsRef.current.has(id)) return;
-      inFlightMutationsRef.current.add(id);
-      try {
-        await deleteTag(id);
-        if (selectedTagId === id) {
-          selectAllNotes();
-          setActiveNavId("all-notes");
-        }
-        await refreshNoteCounts();
-        if (selectedNoteId) {
-          await loadNoteTags();
-        }
-      } finally {
-        inFlightMutationsRef.current.delete(id);
-      }
-    },
-    [deleteTag, selectedTagId, selectAllNotes, refreshNoteCounts, selectedNoteId, loadNoteTags]
-  );
+  const { handleCreateTag, handleRenameTag, handleDeleteTag } = useTagActions({
+    createTag,
+    renameTag,
+    deleteTag,
+    selectedTagId,
+    selectedNoteId,
+    selectAllNotes,
+    setActiveNavId,
+    refreshNoteCounts,
+    loadNoteTags,
+    inFlightMutationsRef,
+  });
 
   // Load persistent notes from SQLite
   const loadNotes = useCallback(
@@ -1887,93 +1863,32 @@ export function App() {
   // resultNoteIds is derived below after scopedSearchResults is computed;
   // we pass a stable ref-based wrapper to avoid dependency ordering issues.
 
-  // Notebook creation modal handlers (Task 13)
-  const handleOpenCreateNotebook = useCallback(
-    (requestedParentId?: string | null) => {
-      let targetParentId: string | null = null;
-      let targetParentName: string | null = null;
-
-      if (requestedParentId !== undefined) {
-        targetParentId = requestedParentId;
-      } else if (activeNavId === "notebook" && selectedNotebookId) {
-        targetParentId = selectedNotebookId;
-      }
-
-      if (targetParentId) {
-        const parentNb = notebooks.find((nb) => nb.id === targetParentId);
-        targetParentName = parentNb ? parentNb.name : null;
-      }
-
-      setCreateModalState({
-        isOpen: true,
-        parentId: targetParentId,
-        parentName: targetParentName,
-      });
-    },
-    [activeNavId, selectedNotebookId, notebooks]
-  );
-
-  const handleCreateNotebook = useCallback(
-    async (name: string, parentId?: string | null) => {
-      const created = await createNotebook(name, parentId);
-      if (parentId) {
-        expandNotebook(parentId);
-      }
-      selectNotebook(created.id, [...notebooks, created]);
-      setActiveNavId("notebook");
-    },
-    [createNotebook, expandNotebook, selectNotebook, notebooks]
-  );
-
-  const handleRenameNotebook = useCallback(
-    async (id: string, newName: string) => {
-      await renameNotebook(id, newName);
-    },
-    [renameNotebook]
-  );
-
-  const handleMoveNotebook = useCallback(
-    async (id: string, newParentId: string | null) => {
-      if (inFlightMutationsRef.current.has(id)) return;
-      inFlightMutationsRef.current.add(id);
-      try {
-        await editorSaveRef.current?.();
-        await moveNotebook(id, newParentId);
-        if (newParentId) {
-          expandNotebook(newParentId);
-        }
-        // Reload so the tree and note paths reflect the new hierarchy
-        await loadNotebooks();
-        await refreshNoteCounts();
-      } finally {
-        inFlightMutationsRef.current.delete(id);
-      }
-    },
-    [moveNotebook, expandNotebook, loadNotebooks, refreshNoteCounts]
-  );
-
-  const handleDeleteNotebook = useCallback(
-    async (id: string) => {
-      if (inFlightMutationsRef.current.has(id)) return;
-      inFlightMutationsRef.current.add(id);
-      try {
-        await editorSaveRef.current?.();
-        await deleteNotebook(id);
-        if (selectedNotebookId === id) {
-          selectUnfiled();
-          setActiveNavId("unfiled");
-          await loadNotes("unfiled", null);
-        } else {
-          await loadNotes();
-        }
-        await loadNotebooks();
-        await refreshNoteCounts();
-      } finally {
-        inFlightMutationsRef.current.delete(id);
-      }
-    },
-    [deleteNotebook, selectedNotebookId, selectUnfiled, loadNotes, loadNotebooks, refreshNoteCounts]
-  );
+  // Notebook creation/management handlers extracted to useNotebookActions
+  const {
+    handleOpenCreateNotebook,
+    handleCreateNotebook,
+    handleRenameNotebook,
+    handleMoveNotebook,
+    handleDeleteNotebook,
+  } = useNotebookActions({
+    notebooks,
+    activeNavId,
+    selectedNotebookId,
+    createNotebook,
+    renameNotebook,
+    moveNotebook,
+    deleteNotebook,
+    expandNotebook,
+    selectNotebook,
+    selectUnfiled,
+    setActiveNavId,
+    setCreateModalState,
+    loadNotebooks,
+    loadNotes,
+    refreshNoteCounts,
+    editorSaveRef,
+    inFlightMutationsRef,
+  });
 
   const handleMoveNote = useCallback(
     async (noteId: string, targetNotebookId: string | null) => {

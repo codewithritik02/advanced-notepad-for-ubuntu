@@ -27172,10 +27172,12 @@ describe("Phase 13 Task 6: Autosave and Note Switching Race-Safety Tests", () =>
   it("verifies App.tsx flushes pending saves before switching notes or creating new notes", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
-    const appCode = await fs.readFile(
-      path.resolve(process.cwd(), "src/app/App.tsx"),
-      "utf-8"
-    );
+    const appCode =
+      (await fs.readFile(path.resolve(process.cwd(), "src/app/App.tsx"), "utf-8")) +
+      "\n" +
+      (await fs.readFile(path.resolve(process.cwd(), "src/app/hooks/useTagActions.ts"), "utf-8")) +
+      "\n" +
+      (await fs.readFile(path.resolve(process.cwd(), "src/app/hooks/useNotebookActions.ts"), "utf-8"));
 
     assert.ok(
       appCode.includes("AutoFlushOnNewNote"),
@@ -27236,10 +27238,12 @@ describe("Phase 13 Task 7: Prevent Stale Responses and Asynchronous UI Races Tes
   it("verifies App.tsx protects destructive and mutating operations against duplicate clicks", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
-    const appCode = await fs.readFile(
-      path.resolve(process.cwd(), "src/app/App.tsx"),
-      "utf-8"
-    );
+    const appCode =
+      (await fs.readFile(path.resolve(process.cwd(), "src/app/App.tsx"), "utf-8")) +
+      "\n" +
+      (await fs.readFile(path.resolve(process.cwd(), "src/app/hooks/useTagActions.ts"), "utf-8")) +
+      "\n" +
+      (await fs.readFile(path.resolve(process.cwd(), "src/app/hooks/useNotebookActions.ts"), "utf-8"));
 
     // Empty trash guard
     assert.ok(

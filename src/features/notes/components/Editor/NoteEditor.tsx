@@ -18,6 +18,7 @@ import { isExternalId } from "../../../../utils/externalDocuments";
 import { closeAfterPendingWrites } from "../../services/closeGuard";
 import { EditHistory, historyShortcut, type HistoryAction } from "../../utils/editHistory";
 import { createSessionViewCache, type NoteSessionViewState } from "../../utils/sessionViewCache";
+import { useFindInNote } from "./hooks/useFindInNote";
 import {
   applyInlineFormat,
   applyLineFormat,
@@ -32,7 +33,6 @@ import { BasicFormatTools, BlockFormatTools, FormatTools } from "./FormatTools";
 import { FindBar } from "./FindBar";
 import { LinkTool } from "./LinkTool";
 import { insertWebLink } from "../../utils/webLink";
-import type { FindMatch } from "../../utils/findInNote";
 import "./EditorPlaceholder.css";
 
 export interface NoteEditorProps {
@@ -981,73 +981,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [activeFormats, setActiveFormats] = useState<ActiveFormats>({});
 
   // ---- Find / replace inside this note (Ctrl/Cmd + F) ---------------------------------------
-  const [isFindOpen, setIsFindOpen] = useState(false);
-  const [findSeed, setFindSeed] = useState("");
-  const [findHighlight, setFindHighlight] = useState<{ matches: FindMatch[]; active: number } | null>(null);
   const bodyWrapRef = useRef<HTMLDivElement>(null);
 
-  const openFind = useCallback(() => {
-    if (!noteId) return;
-    const ta = contentRef.current;
-    const picked = ta && ta.selectionStart !== ta.selectionEnd ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : "";
-    setFindSeed(picked.includes("\n") || picked.length > 200 ? "" : picked);
-    setIsFindOpen(true);
-  }, [noteId]);
-
-  const closeFind = useCallback(() => {
-    setIsFindOpen(false);
-    setFindHighlight(null);
-    requestAnimationFrame(() => contentRef.current?.focus({ preventScroll: true }));
-  }, []);
-
-  // Capture phase so Ctrl+F searches inside the open note instead of the global note search.
-  useEffect(() => {
-    if (!noteId) return;
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        e.stopPropagation();
-        openFind();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [noteId, openFind]);
-
-  useEffect(() => {
-    setIsFindOpen(false);
-    setFindHighlight(null);
-  }, [noteId]);
-
-  const handleFindHighlight = useCallback((matches: FindMatch[] | null, active: number) => {
-    setFindHighlight(matches ? { matches, active } : null);
-  }, []);
-
-  const handleFindReveal = useCallback((start: number) => {
-    const ta = contentRef.current;
-    const area = scrollAreaRef.current;
-    if (!ta || !area) return;
-    // Measure where `start` lands by laying the preceding text out in a hidden copy of the textarea.
-    const cs = window.getComputedStyle(ta);
-    const mirror = document.createElement("div");
-    mirror.style.cssText =
-      "position:absolute;visibility:hidden;top:0;left:-9999px;white-space:pre-wrap;word-break:break-word;" +
-      `width:${ta.clientWidth}px;font:${cs.font};letter-spacing:${cs.letterSpacing};line-height:${cs.lineHeight};tab-size:${cs.tabSize}`;
-    mirror.textContent = ta.value.slice(0, start);
-    const marker = document.createElement("span");
-    marker.textContent = "\u200b";
-    mirror.appendChild(marker);
-    document.body.appendChild(mirror);
-    const offsetTop = marker.offsetTop;
-    document.body.removeChild(mirror);
-    const taTop = ta.getBoundingClientRect().top - area.getBoundingClientRect().top + area.scrollTop;
-    const target = taTop + offsetTop;
-    if (target < area.scrollTop + 24 || target > area.scrollTop + area.clientHeight - 48) {
-      area.scrollTo({ top: Math.max(0, target - area.clientHeight / 3) });
-    }
-  }, []);
-
-  const handleFindReplace = useCallback(
+  const applyFindReplace = useCallback(
     (next: string, cursor: number) => {
       if (!noteId) return;
       latestDataRef.current.content = next;
@@ -1060,6 +996,22 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [noteId, title, format],
   );
+
+  const {
+    isFindOpen,
+    findSeed,
+    findHighlight,
+    openFind,
+    closeFind,
+    handleFindHighlight,
+    handleFindReveal,
+    handleFindReplace,
+  } = useFindInNote({
+    noteId,
+    contentRef,
+    scrollAreaRef,
+    onReplaceContent: applyFindReplace,
+  });
 
   // Formatting tags (<mark>, <span style=...>, <u>...) painted dim on top of the textarea so long tags
   // stop dominating the text. Skipped for very large notes, where a second copy of the text would cost too much.
