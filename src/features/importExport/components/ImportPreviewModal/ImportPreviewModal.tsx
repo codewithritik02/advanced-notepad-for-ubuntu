@@ -50,6 +50,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isEncryptionActive, setIsEncryptionActive] = useState(false);
 
   useEffect(() => {
@@ -58,6 +59,8 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
         .getEncryptionStatus()
         .then((st) => setIsEncryptionActive(st.enabled))
         .catch(() => setIsEncryptionActive(false));
+    } else {
+      setSubmitError(null);
     }
   }, [isOpen]);
 
@@ -73,10 +76,12 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
       setTargetNotebookId(defaultNotebookId || "");
       setDuplicatePolicy("import_as_new");
       setIsSubmitting(false);
+      setSubmitError(null);
     } else {
       setCandidates([]);
       setTitleOverrides({});
       setIsSubmitting(false);
+      setSubmitError(null);
     }
   }, [preview, defaultNotebookId]);
 
@@ -127,6 +132,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
     setActiveOperationId(opId);
     setImportProgress(null);
     setSummary(null);
+    setSubmitError(null);
     setIsCancelling(false);
     setIsSubmitting(true);
 
@@ -157,6 +163,12 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
       if (res) {
         setSummary(res);
       }
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : "Import failed. Please review your selection and try again.";
+      setSubmitError(message);
     } finally {
       setIsSubmitting(false);
       unlisten();
@@ -262,10 +274,16 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                 >
                   <option value="import_as_new">Import as new notes</option>
                   <option value="skip_exact">Skip exact duplicates</option>
-                  <option value="ask">Ask before conflict</option>
                 </select>
               </div>
             </div>
+
+            {submitError && (
+              <div className="import-submit-error-banner" role="alert">
+                <span className="import-submit-error-icon" aria-hidden="true">⚠️</span>
+                <span>{submitError}</span>
+              </div>
+            )}
 
             {isEncryptionActive && (
               <div className="import-encrypted-storage-notice" role="status">
@@ -383,6 +401,7 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
       onClose={() => {
         setSummary(null);
         setIsSubmitting(false);
+        setSubmitError(null);
         onClose();
       }}
       type="import"

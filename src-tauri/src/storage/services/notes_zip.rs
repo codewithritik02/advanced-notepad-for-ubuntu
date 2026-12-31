@@ -306,6 +306,7 @@ impl ImportExportService {
         if is_cancelled || exported == 0 {
             // nothing worth keeping: the temporary file is removed by the guard
         } else {
+            #[cfg(windows)]
             if target.exists() {
                 let _ = std::fs::remove_file(&target);
             }

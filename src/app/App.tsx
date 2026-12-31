@@ -746,7 +746,8 @@ export function App() {
     async (request: ImportRequest) => {
       try {
         const summary = await storageService.importExport.executeImport(request);
-        // Immediately refresh note views, notebooks, tags, and counts
+        // Immediately refresh note views, notebooks, tags, Explorer tree cache, and counts
+        explorer.invalidateAll();
         await loadNotes(activeNavId, selectedNotebookId, selectedTagId);
         await loadNotebooks();
         await loadTags();
@@ -777,6 +778,7 @@ export function App() {
       loadNotebooks,
       loadTags,
       refreshNoteCounts,
+      explorer.invalidateAll,
     ]
   );
 
