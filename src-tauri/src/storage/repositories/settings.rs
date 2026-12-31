@@ -5,7 +5,7 @@ use rusqlite::{params, Connection};
 /// Everything else in the settings table (encryption metadata, backup configuration, ...) is owned
 /// by the backend and has dedicated, validated commands, so a webview bug or injected script can
 /// never overwrite it through the generic path.
-pub const FRONTEND_SETTING_KEYS: &[&str] = &["auto_lock_settings"];
+pub const FRONTEND_SETTING_KEYS: &[&str] = &["auto_lock_settings", "sidebar_width"];
 
 /// Largest value the webview may store in a single setting (bytes).
 pub const MAX_FRONTEND_SETTING_VALUE_BYTES: usize = 16 * 1024;

@@ -9,6 +9,7 @@ import { SettingsModal } from "../features/settings/components/SettingsModal/Set
 import { useTheme } from "../hooks/useTheme";
 import { useDisplaySettings } from "../hooks/useDisplaySettings";
 import { useSidebarPin } from "../hooks/useSidebarPin";
+import { useSidebarWidth } from "../hooks/useSidebarWidth";
 import { useOpenFiles } from "../hooks/useOpenFiles";
 import { attachmentImageCache } from "../features/attachments/services/imageCache";
 import "./App.css";
@@ -157,6 +158,7 @@ export function App() {
   const { theme, setTheme, toggleTheme } = useTheme();
   const display = useDisplaySettings();
   const sidebarPin = useSidebarPin();
+  const sidebarWidth = useSidebarWidth();
   const recents = useRecentNotes();
   const [visibleRecentNotes, setVisibleRecentNotes] = useState(recents.recent);
   const [activeNavId, setActiveNavId] = useState<NavItemId>("all-notes");
@@ -2348,6 +2350,9 @@ export function App() {
       <MainLayout
         isSidebarPinned={sidebarPin.isPinned}
         onToggleSidebarPin={sidebarPin.toggle}
+        sidebarWidth={sidebarWidth.width}
+        onSidebarWidthChange={sidebarWidth.setWidth}
+        onResetSidebarWidth={sidebarWidth.resetWidth}
         topBar={
           <TopBar
             searchInputRef={searchInputRef}

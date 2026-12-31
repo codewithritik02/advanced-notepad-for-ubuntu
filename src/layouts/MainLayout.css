@@ -74,6 +74,46 @@
 .app-sidebar-pane.is-pinned {
   width: var(--sidebar-expanded-width);
   min-width: var(--sidebar-expanded-width);
+  max-width: 45vw;
+}
+
+.app-sidebar-pane.is-resizing,
+.app-sidebar-pane.is-resizing .app-sidebar-surface {
+  transition: none;
+}
+
+.app-container.is-resizing-sidebar {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.sidebar-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  z-index: 40;
+  cursor: col-resize;
+  outline: none;
+  touch-action: none;
+}
+
+.sidebar-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background-color: transparent;
+  transition: background-color var(--transition-fast);
+}
+
+.sidebar-resize-handle:hover::after,
+.sidebar-resize-handle:focus-visible::after,
+.sidebar-resize-handle.is-active::after {
+  background-color: var(--color-accent-default);
 }
 
 .app-sidebar-surface {
@@ -157,10 +197,6 @@
    Desktop Responsive Adaptations (900px to 1920px+)
    ========================================================================== */
 @media (max-width: 1100px) {
-  .app-sidebar-pane {
-    --sidebar-expanded-width: 200px;
-  }
-
   .app-notes-list-pane {
     width: 270px;
     min-width: 240px;
@@ -172,10 +208,6 @@
 }
 
 @media (max-width: 960px) {
-  .app-sidebar-pane {
-    --sidebar-expanded-width: 190px;
-  }
-
   .app-notes-list-pane {
     width: 255px;
     min-width: 230px;
@@ -187,10 +219,6 @@
 }
 
 @media (min-width: 1600px) {
-  .app-sidebar-pane {
-    --sidebar-expanded-width: 260px;
-  }
-
   .app-notes-list-pane {
     width: 350px;
   }
