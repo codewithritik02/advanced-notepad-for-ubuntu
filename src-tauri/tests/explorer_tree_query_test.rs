@@ -500,3 +500,140 @@ fn export_scope_unfiled_resolves_only_active_unfiled_notes() {
     assert_eq!(preview.included_notebook_count, 0);
     assert_eq!(preview.notes[0].id, n_unfiled.id);
 }
+
+#[test]
+fn large_vault_tree_queries_stay_fast_and_indexed() {
+    use std::time::Instant;
+
+    let (_dir, conn) = open_test_db();
+    let dek = SecretBytes::new(vec![42u8; 32]);
+
+    // Build 50 notebooks spanning up to 7 nesting levels
+    let mut nb_ids: Vec<String> = Vec::with_capacity(50);
+    for i in 0..50 {
+        let parent_id = if i == 0 || i % 7 == 0 {
+            None
+        } else {
+            Some(nb_ids[i - 1].clone())
+        };
+        let nb = NotebookRepository::create(
+            &conn,
+            CreateNotebookDto {
+                name: format!("Folder-{i:02}"),
+                parent_id,
+            },
+        )
+        .unwrap();
+        nb_ids.push(nb.id);
+    }
+
+    // Seed 1,200 encrypted notes with large bodies (fast bulk insert in one transaction)
+    let large_body = "Lorem ipsum dolor sit amet ".repeat(400); // ~10.8 KiB per note
+    conn.execute_batch("BEGIN").unwrap();
+    for i in 0..1200 {
+        let id = format!("bench-{i:04}");
+        let nb_id = if i % 10 == 0 {
+            None
+        } else {
+            Some(nb_ids[i % nb_ids.len()].as_str())
+        };
+        let title = format!("Note {i:04}");
+        let enc_title =
+            NoteRepository::encrypt_field_if_needed(&title, &id, "title", Some(&dek)).unwrap();
+        let enc_content =
+            NoteRepository::encrypt_field_if_needed(&large_body, &id, "content", Some(&dek))
+                .unwrap();
+        let enc_preview = NoteRepository::encrypt_field_if_needed(
+            &large_body[..300],
+            &id,
+            "preview",
+            Some(&dek),
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO notes (
+                id, title, description, content, preview, content_chars, format, notebook_id,
+                created_at, modified_at, is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+            ) VALUES (?1, ?2, '', ?3, ?4, ?5, 'md', ?6, '2026-01-01T00:00:00Z', ?7, ?8, ?9, 0, NULL, 0)",
+            params![
+                id,
+                enc_title,
+                enc_content,
+                enc_preview,
+                large_body.len() as i64,
+                nb_id,
+                format!("2026-12-31T{:02}:{:02}:00Z", (i / 60) % 24, i % 60),
+                if i % 15 == 0 { 1 } else { 0 },
+                if i % 50 == 0 { 1 } else { 0 },
+            ],
+        )
+        .unwrap();
+    }
+    conn.execute_batch("COMMIT").unwrap();
+
+    // Benchmark lazy single-folder load (50 items page, encrypted titles, ZERO body/preview decryption)
+    let t0 = Instant::now();
+    let folder_page = NoteRepository::list_tree_items_with_key(
+        &conn,
+        &TreeNotesQueryOptions {
+            notebook_id: Some(&nb_ids[1]),
+            limit: Some(50),
+            offset: Some(0),
+            sort: TreeSortOrder::Modified,
+            ..Default::default()
+        },
+        Some(&dek),
+    )
+    .unwrap();
+    let folder_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    assert!(!folder_page.is_empty());
+    assert!(
+        folder_ms < 50.0,
+        "Expected lazy folder query under 50ms, took {folder_ms:.2}ms"
+    );
+
+    // Benchmark All Notes page (50 items out of 1,200)
+    let t1 = Instant::now();
+    let all_page = NoteRepository::list_tree_items_with_key(
+        &conn,
+        &TreeNotesQueryOptions {
+            limit: Some(50),
+            offset: Some(0),
+            sort: TreeSortOrder::Modified,
+            ..Default::default()
+        },
+        Some(&dek),
+    )
+    .unwrap();
+    let all_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(all_page.len(), 50);
+    assert!(
+        all_ms < 50.0,
+        "Expected paginated All Notes query under 50ms, took {all_ms:.2}ms"
+    );
+
+    // Benchmark encrypted A–Z title sort on All Notes (1,200 encrypted short titles)
+    let t2 = Instant::now();
+    let title_page = NoteRepository::list_tree_items_with_key(
+        &conn,
+        &TreeNotesQueryOptions {
+            limit: Some(50),
+            offset: Some(0),
+            sort: TreeSortOrder::Title,
+            ..Default::default()
+        },
+        Some(&dek),
+    )
+    .unwrap();
+    let title_ms = t2.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(title_page.len(), 50);
+    assert!(title_page[0].is_pinned);
+    assert!(
+        title_ms < 250.0,
+        "Expected encrypted 1,200-note title sort under 250ms, took {title_ms:.2}ms"
+    );
+
+    eprintln!(
+        "BENCHMARK (1,200 encrypted notes, 10.8 KiB bodies, 50 nested folders): folder={folder_ms:.2}ms, all_notes_page={all_ms:.2}ms, encrypted_title_sort={title_ms:.2}ms"
+    );
+}

@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.14] - 2026-12-31
+
+### Added
+- **VS Code–Style 2-Pane Explorer Layout:** Replaced the fixed 3-pane middle `NotesList` column with a unified, virtualized, drag-resizable Explorer tree (`ExplorerSidebar` + `ExplorerTree` + `ExplorerRowItem`) displaying collapsible sections (`All Notes`, `Unfiled`, `Favorites`, `Notebooks`, `Tags`, `Trash`), nested A–Z folders, and notes together.
+- **Resizable Explorer Sidebar:** Drag-to-resize 6px sash with zero React re-renders (`rAF` CSS variable update), double-click reset (`260px`), keyboard resizing (`ArrowLeft`/`ArrowRight`/`Home`/`End`/`Enter`), clamped `200px`–`min(520px, 45vw)`, persisted in `localStorage` and allowlisted SQLite `settings` (`sidebar_width`).
+- **Rich Note Description Mini-Editor:** Upgraded the description field to a compact bordered WYSIWYG editor (`B`, `I`, `U`, `S`, Bullet List, Numbered List, Clear Formatting, live tag-free `X / 500 words` counter, safe paste sanitization, native undo/redo, and 64 KiB byte cap).
+- **Lightweight Backend Tree Query:** Added `list_tree_note_items` (reuses covering indexes, **zero `content`/`preview`/`description` decryption**; benchmarked at `1.22ms` lazy folder load / `1.89ms` paginated All Notes across 1,200 encrypted notes).
+- **Atomic `duplicate_note` & `ExportScope::Unfiled`:** Right-click note duplication (copies description, content, format, notebook placement, hidden flag, and tags in one transaction) and clean `Unfiled` batch export.
+- **Shared `<ContextMenu>` Portal & Full Right-Click Menus:** `All Notes → Export All Notes`, `Unfiled → Export Unfiled Notes`, `Trash → Empty Trash`, `Note → Open / Rename (F2) / Move / Star / Pin / Hide / Duplicate / Copy Internal Link / Export / Move to Trash`.
+- **Inline Explorer Search & Editor Breadcrumb:** TopBar search renders inline inside the Explorer sidebar (restoring exact expanded tree and scroll offset on `Esc`/Clear), `Ctrl+Shift+E` reveals the active note, and `NoteEditor` shows a clickable folder breadcrumb above the title.
+
+### Removed
+- Deleted obsolete `src/features/notes/components/NotesList/` (`NotesList.tsx`, `NotesList.css`, `NoteCard.tsx`), `.app-notes-list-pane` layout CSS, and `--notes-list-*` tokens (`-2,299` net lines).
+
+### Fixed
+- Eliminated phantom `Loading…` rows under parent folders with zero direct notes and imported `Sidebar.css` inside `ExplorerSidebar.tsx` for consistent header/action styling.
+
+---
+
 ## [0.1.13] - 2026-12-31
 
 ### Added

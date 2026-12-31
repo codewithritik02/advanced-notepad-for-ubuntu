@@ -291,8 +291,12 @@ export function buildExplorerRows(input: BuildExplorerRowsInput): ExplorerRow[] 
           // VS Code order: subfolders first (A–Z), then notes directly inside this folder.
           walkNotebooks(nb.id, depth + 1, nbKey, visited);
           const bKey = notebookBucketKey(nb.id);
-          const emptyMsg = subNotebooks.length === 0 ? "Empty folder" : "";
-          appendBucketRows(bKey, depth + 1, nbKey, emptyMsg);
+          const bucket = cache[bKey];
+          const hasLoadedNotes = (bucket?.items.length ?? 0) > 0;
+          if (subNotebooks.length === 0 || directCount > 0 || hasLoadedNotes || bucket?.status === "error") {
+            const emptyMsg = subNotebooks.length === 0 ? "Empty folder" : "";
+            appendBucketRows(bKey, depth + 1, nbKey, emptyMsg);
+          }
         }
       }
     };

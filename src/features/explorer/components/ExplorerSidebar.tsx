@@ -19,6 +19,7 @@ import {
 import { ExplorerTree } from "./ExplorerTree";
 import { ExplorerSearchPanel } from "./ExplorerSearchPanel";
 import type { RenameState } from "./ExplorerRowItem";
+import "../../../components/Sidebar/Sidebar.css";
 import "./ExplorerSidebar.css";
 
 interface OpenMenuState {
