@@ -521,6 +521,7 @@ fn external_note(doc: &ExternalDocument, content: String) -> Note {
     Note {
         id: doc.id.clone(),
         title: ImportExportService::derive_proposed_title(&doc.file_name),
+        description: String::new(),
         content,
         format: doc.format.clone(),
         notebook_id: None,

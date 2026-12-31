@@ -195,6 +195,7 @@ impl TrashService {
                         Ok(Note {
                             id: row.get(0)?,
                             title: String::new(),
+                            description: String::new(),
                             content: String::new(),
                             format: row.get(3)?,
                             notebook_id: row.get(4)?,

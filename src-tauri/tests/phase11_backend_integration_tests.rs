@@ -78,6 +78,7 @@ fn test_integ_01_create_backup_from_populated_db() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .unwrap();
@@ -574,6 +575,7 @@ fn setup_and_restore_fixture(prefix: &str) -> RestoredFixture {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .unwrap();

@@ -41,6 +41,7 @@ fn test_soft_delete_and_exclusion_from_normal_views() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .expect("create note");
@@ -139,6 +140,7 @@ fn test_restore_note_content_and_metadata_preservation() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .expect("create note");

@@ -23,6 +23,8 @@ impl NoteLifecycle {
 pub struct Note {
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub description: String,
     pub content: String,
     pub format: String,
     pub notebook_id: Option<String>,
@@ -51,6 +53,7 @@ impl Note {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CreateNoteDto {
     pub title: Option<String>,
+    pub description: Option<String>,
     pub content: Option<String>,
     pub format: Option<String>,
     pub notebook_id: Option<String>,
@@ -62,6 +65,7 @@ pub struct CreateNoteDto {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UpdateNoteDto {
     pub title: Option<String>,
+    pub description: Option<String>,
     pub content: Option<String>,
     pub format: Option<String>,
     pub notebook_id: Option<String>,

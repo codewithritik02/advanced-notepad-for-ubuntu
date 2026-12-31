@@ -118,14 +118,25 @@ impl MigrationService {
 
     /// Migrates any existing plaintext notes into versioned `ENC$v1$` authenticated ciphertext envelopes.
     pub fn migrate_notes(conn: &Connection, dek: &SecretBytes) -> Result<usize, CryptoError> {
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, title, content FROM notes WHERE title NOT LIKE 'ENC$v1$%' OR content NOT LIKE 'ENC$v1%'",
+        let has_description_col: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('notes') WHERE name = 'description')",
+                [],
+                |r| r.get(0),
             )
-            .map_err(|e| CryptoError::MigrationError(format!("Failed to prepare unencrypted notes query: {e}")))?;
+            .unwrap_or(false);
 
-        let note_rows: Vec<(String, String, String)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        let query = if has_description_col {
+            "SELECT id, title, content, description FROM notes WHERE title NOT LIKE 'ENC$v1$%' OR content NOT LIKE 'ENC$v1%' OR (description != '' AND description NOT LIKE 'ENC$v1$%')"
+        } else {
+            "SELECT id, title, content, '' FROM notes WHERE title NOT LIKE 'ENC$v1$%' OR content NOT LIKE 'ENC$v1%'"
+        };
+        let mut stmt = conn.prepare(query).map_err(|e| {
+            CryptoError::MigrationError(format!("Failed to prepare unencrypted notes query: {e}"))
+        })?;
+
+        let note_rows: Vec<(String, String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .map_err(|e| {
                 CryptoError::MigrationError(format!("Failed to query unencrypted notes: {e}"))
             })?
@@ -141,7 +152,7 @@ impl MigrationService {
             .unwrap_or(false);
 
         let mut count = 0;
-        for (id, plain_title, plain_content) in note_rows {
+        for (id, plain_title, plain_content, plain_description) in note_rows {
             let enc_title = if is_encrypted_string(&plain_title) {
                 plain_title
             } else {
@@ -159,6 +170,15 @@ impl MigrationService {
                 let p_aad = format!("notes:{id}:preview");
                 let ep = encrypt_string(&p, dek, p_aad.as_bytes())?;
                 (c, Some(ep), chars)
+            };
+
+            let enc_description = if plain_description.is_empty()
+                || is_encrypted_string(&plain_description)
+            {
+                plain_description
+            } else {
+                let d_aad = format!("notes:{id}:description");
+                encrypt_string(&plain_description, dek, d_aad.as_bytes())?
             };
 
             if has_preview_col {
@@ -191,6 +211,18 @@ impl MigrationService {
                 .map_err(|e| {
                     CryptoError::MigrationError(format!(
                         "Failed to update encrypted note {id}: {e}"
+                    ))
+                })?;
+            }
+
+            if has_description_col && !enc_description.is_empty() {
+                conn.execute(
+                    "UPDATE notes SET description = ?1 WHERE id = ?2",
+                    params![enc_description, id],
+                )
+                .map_err(|e| {
+                    CryptoError::MigrationError(format!(
+                        "Failed to update encrypted note description {id}: {e}"
                     ))
                 })?;
             }
@@ -654,14 +686,25 @@ impl MigrationService {
 
     /// Decrypts all encrypted notes in the database back to standard plaintext UTF-8 strings (Phase 12, Task 21).
     pub fn decrypt_all_notes(conn: &Connection, dek: &SecretBytes) -> Result<usize, CryptoError> {
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, title, content FROM notes WHERE title LIKE 'ENC$v1$%' OR content LIKE 'ENC$v1$%'",
+        let has_description_col: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('notes') WHERE name = 'description')",
+                [],
+                |r| r.get(0),
             )
-            .map_err(|e| CryptoError::MigrationError(format!("Failed to prepare encrypted notes query: {e}")))?;
+            .unwrap_or(false);
 
-        let note_rows: Vec<(String, String, String)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        let query = if has_description_col {
+            "SELECT id, title, content, description FROM notes WHERE title LIKE 'ENC$v1$%' OR content LIKE 'ENC$v1$%' OR description LIKE 'ENC$v1$%'"
+        } else {
+            "SELECT id, title, content, '' FROM notes WHERE title LIKE 'ENC$v1$%' OR content LIKE 'ENC$v1$%'"
+        };
+        let mut stmt = conn.prepare(query).map_err(|e| {
+            CryptoError::MigrationError(format!("Failed to prepare encrypted notes query: {e}"))
+        })?;
+
+        let note_rows: Vec<(String, String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .map_err(|e| {
                 CryptoError::MigrationError(format!("Failed to query encrypted notes: {e}"))
             })?
@@ -677,7 +720,7 @@ impl MigrationService {
             .unwrap_or(false);
 
         let mut count = 0;
-        for (id, enc_title, enc_content) in note_rows {
+        for (id, enc_title, enc_content, enc_description) in note_rows {
             let plain_title = if is_encrypted_string(&enc_title) {
                 let aad = format!("notes:{id}:title");
                 decrypt_string(&enc_title, dek, aad.as_bytes())?
@@ -690,6 +733,14 @@ impl MigrationService {
                 decrypt_string(&enc_content, dek, aad.as_bytes())?
             } else {
                 enc_content
+            };
+
+            let description_was_encrypted = is_encrypted_string(&enc_description);
+            let plain_description = if description_was_encrypted {
+                let d_aad = format!("notes:{id}:description");
+                decrypt_string(&enc_description, dek, d_aad.as_bytes())?
+            } else {
+                enc_description
             };
 
             if has_preview_col {
@@ -709,6 +760,18 @@ impl MigrationService {
                 )
                 .map_err(|e| {
                     CryptoError::MigrationError(format!("Failed to update decrypted note {id}: {e}"))
+                })?;
+            }
+
+            if has_description_col && description_was_encrypted {
+                conn.execute(
+                    "UPDATE notes SET description = ?1 WHERE id = ?2",
+                    params![plain_description, id],
+                )
+                .map_err(|e| {
+                    CryptoError::MigrationError(format!(
+                        "Failed to update decrypted note description {id}: {e}"
+                    ))
                 })?;
             }
 

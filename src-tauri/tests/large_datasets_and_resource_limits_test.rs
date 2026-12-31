@@ -80,6 +80,7 @@ fn test_synthetic_dataset_list_retrieval_and_index_efficiency() {
                 notebook_id: nb_id.map(str::to_string),
                 is_favorite: Some(i % 5 == 0),
                 is_pinned: Some(i % 10 == 0),
+                description: None,
             },
         )
         .expect("create synthetic note");

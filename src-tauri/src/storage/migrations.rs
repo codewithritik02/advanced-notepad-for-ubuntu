@@ -4,7 +4,7 @@ use crate::storage::schema::{
     MIGRATION_004_TRASH_INDEXES_SQL, MIGRATION_005_HIDDEN_NOTES_SQL,
     MIGRATION_006_EXTERNAL_DOCUMENTS_SQL, MIGRATION_007_NOTE_PREVIEWS_SQL,
     MIGRATION_008_QUERY_PLAN_INDEXES_SQL, MIGRATION_009_DROP_REDUNDANT_INDEXES_SQL,
-    NOTE_LIST_HIDDEN_INDEXES_SQL, NOTE_LIST_INDEXES_SQL,
+    MIGRATION_010_NOTE_DESCRIPTION_SQL, NOTE_LIST_HIDDEN_INDEXES_SQL, NOTE_LIST_INDEXES_SQL,
 };
 use rusqlite::Connection;
 
@@ -63,10 +63,15 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "009_drop_redundant_indexes",
         sql: MIGRATION_009_DROP_REDUNDANT_INDEXES_SQL,
     },
+    Migration {
+        version: 10,
+        name: "010_note_description",
+        sql: MIGRATION_010_NOTE_DESCRIPTION_SQL,
+    },
 ];
 
 /// Newest schema version this build can safely read and write.
-pub const LATEST_SCHEMA_VERSION: i32 = 9;
+pub const LATEST_SCHEMA_VERSION: i32 = 10;
 
 /// Returns zero for an uninitialized database, otherwise the highest recorded migration.
 pub fn current_schema_version(conn: &Connection) -> Result<i32, StorageError> {
@@ -581,6 +586,7 @@ mod tests {
             MIGRATIONS[6],
             MIGRATIONS[7],
             MIGRATIONS[8],
+            MIGRATIONS[9],
         ];
         let migration_res = run_migrations_custom(&mut conn, &pending);
         assert!(

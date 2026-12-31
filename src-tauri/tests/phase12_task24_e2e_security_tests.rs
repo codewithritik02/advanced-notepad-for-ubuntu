@@ -103,6 +103,7 @@ fn test_scenario_a_enable_encryption_end_to_end() {
                 notebook_id: Some(nb_id.clone()),
                 is_favorite: Some(true),
                 is_pinned: Some(true),
+                description: None,
             },
         )
         .expect("Create note 1 failed");
@@ -120,6 +121,7 @@ fn test_scenario_a_enable_encryption_end_to_end() {
                 notebook_id: Some(nb_id.clone()),
                 is_favorite: Some(false),
                 is_pinned: Some(false),
+                description: None,
             },
         )
         .expect("Create note 2 failed");
@@ -293,6 +295,7 @@ fn test_scenario_b_incorrect_password_and_non_destructive_invariants() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
         Some(&dek),
     )
@@ -415,6 +418,7 @@ fn test_scenario_c_password_change_end_to_end() {
                 notebook_id: None,
                 is_favorite: None,
                 is_pinned: None,
+                description: None,
             },
             Some(&dek),
         )
@@ -541,6 +545,7 @@ fn test_scenario_d_tampered_storage_rejection() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
         Some(&dek),
     )
@@ -635,6 +640,7 @@ fn test_scenario_e_interrupted_migration_startup_recovery() {
                 notebook_id: None,
                 is_favorite: None,
                 is_pinned: None,
+                description: None,
             },
         )
         .expect("Create note failed");
@@ -771,6 +777,7 @@ fn test_scenario_f_encrypted_backup_and_restore() {
                 notebook_id: Some(nb_id.clone()),
                 is_favorite: Some(true),
                 is_pinned: Some(false),
+                description: None,
             },
             Some(&dek_src),
         )

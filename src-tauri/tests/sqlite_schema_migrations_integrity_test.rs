@@ -4,7 +4,8 @@ use common::TestAppDir;
 use personal_notepad_lib::storage::{
     current_schema_version, init_connection, init_connection_with_config, run_migrations,
     run_migrations_custom, validate_schema_version_compatibility, CreateNoteDto, ErrorCategory,
-    Migration, NoteRepository, SqliteConfig, StorageError, LATEST_SCHEMA_VERSION, MIGRATIONS,
+    ListNotesQueryOptions, Migration, NoteRepository, SqliteConfig, StorageError, UpdateNoteDto,
+    LATEST_SCHEMA_VERSION, MIGRATIONS,
 };
 use rusqlite::{params, Connection};
 use std::collections::HashSet;
@@ -71,6 +72,7 @@ fn fresh_database_has_the_complete_schema_constraints_indexes_and_metadata() {
         [
             "id",
             "title",
+            "description",
             "content",
             "preview",
             "content_chars",
@@ -677,5 +679,124 @@ fn migration_008_query_plans_use_expected_indexes() {
     assert!(
         tag_notes_plan.contains("idx_note_tags_tag_id"),
         "Expected tag filter query to start from idx_note_tags_tag_id, got: {tag_notes_plan}"
+    );
+}
+
+#[test]
+fn migration_010_note_description_validation_and_fast_update() {
+    let fixture = TestAppDir::with_label("migration-010-description");
+    let conn = fixture.open_migrated_database();
+
+    assert_eq!(current_schema_version(&conn).unwrap(), 10);
+
+    let desc_500 = vec!["word"; 500].join(" ");
+    let desc_501 = vec!["word"; 501].join(" ");
+
+    // Reject > 500 words on create
+    let too_long = NoteRepository::create(
+        &conn,
+        CreateNoteDto {
+            title: Some("Too Long".into()),
+            description: Some(desc_501.clone()),
+            content: Some("Body".into()),
+            ..Default::default()
+        },
+    );
+    assert!(matches!(too_long, Err(StorageError::Validation(_))));
+
+    // Accept exactly 500 words
+    let created = NoteRepository::create(
+        &conn,
+        CreateNoteDto {
+            title: Some("Valid Desc".into()),
+            description: Some(desc_500.clone()),
+            content: Some("SearchableBodyToken".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(created.description, desc_500);
+
+    // Verify FTS trigger does NOT fire on description-only update
+    conn.execute_batch(
+        "CREATE TEMP TABLE fts_fire_log (cnt INTEGER NOT NULL);
+         INSERT INTO fts_fire_log VALUES (0);
+         CREATE TEMP TRIGGER track_title_content_update AFTER UPDATE OF title, content ON notes BEGIN
+             UPDATE fts_fire_log SET cnt = cnt + 1;
+         END;",
+    )
+    .unwrap();
+
+    let updated = NoteRepository::update(
+        &conn,
+        &created.id,
+        UpdateNoteDto {
+            description: Some("Short updated description".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(updated.description, "Short updated description");
+    assert_eq!(updated.content, "SearchableBodyToken");
+
+    let fires: i64 = conn
+        .query_row("SELECT cnt FROM fts_fire_log", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        fires, 0,
+        "Description-only update must not touch title/content or fire notes_fts_au"
+    );
+
+    // Reject > 500 words on update
+    let bad_update = NoteRepository::update(
+        &conn,
+        &created.id,
+        UpdateNoteDto {
+            description: Some(desc_501),
+            ..Default::default()
+        },
+    );
+    assert!(matches!(bad_update, Err(StorageError::Validation(_))));
+
+    // Clear description back to empty
+    let cleared = NoteRepository::update(
+        &conn,
+        &created.id,
+        UpdateNoteDto {
+            description: Some(String::new()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(cleared.description, "");
+
+    // Re-set description and ensure list preview returns empty description while get_by_id returns full
+    NoteRepository::update(
+        &conn,
+        &created.id,
+        UpdateNoteDto {
+            description: Some("Only loaded on full note read".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let fetched = NoteRepository::get_by_id(&conn, &created.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(fetched.description, "Only loaded on full note read");
+
+    let listed_after = NoteRepository::list_filtered_options(
+        &conn,
+        &ListNotesQueryOptions {
+            limit: Some(10),
+            content_limit: Some(300),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        listed_after[0].description, "",
+        "List preview queries must not load or decrypt description"
     );
 }

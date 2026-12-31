@@ -14,6 +14,9 @@ pub const MAX_NOTE_CONTENT_BYTES: usize = 10 * 1024 * 1024;
 /// Maximum note title length in Unicode characters: 500 characters.
 pub const MAX_NOTE_TITLE_CHARS: usize = 500;
 
+/// Maximum note description length in words: 500 words.
+pub const MAX_NOTE_DESCRIPTION_WORDS: usize = 500;
+
 /// Maximum tag name length in Unicode characters: 100 characters.
 pub const MAX_TAG_NAME_CHARS: usize = 100;
 
@@ -86,6 +89,25 @@ pub fn validate_note_title(title: Option<&str>) -> Result<(), StorageError> {
         if char_count > MAX_NOTE_TITLE_CHARS {
             return Err(StorageError::Validation(format!(
                 "Note title exceeds the maximum allowed limit of {MAX_NOTE_TITLE_CHARS} characters (received {char_count})."
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Counts whitespace-delimited words consistently with the frontend helper.
+pub fn count_words(text: &str) -> usize {
+    text.split_whitespace().count()
+}
+
+/// Validates note description word count against `MAX_NOTE_DESCRIPTION_WORDS`.
+/// Never truncates silently; returns an actionable error if violated.
+pub fn validate_note_description(description: Option<&str>) -> Result<(), StorageError> {
+    if let Some(d) = description {
+        let word_count = count_words(d);
+        if word_count > MAX_NOTE_DESCRIPTION_WORDS {
+            return Err(StorageError::Validation(format!(
+                "Note description exceeds the maximum allowed limit of {MAX_NOTE_DESCRIPTION_WORDS} words (received {word_count})."
             )));
         }
     }

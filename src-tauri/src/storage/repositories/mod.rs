@@ -59,6 +59,7 @@ mod tests {
                 notebook_id: Some(child_nb.id.clone()),
                 is_favorite: Some(true),
                 is_pinned: Some(true),
+                description: None,
             },
         )
         .expect("Create note failed");
@@ -87,6 +88,7 @@ mod tests {
                 is_pinned: None,
                 is_deleted: None,
                 is_hidden: None,
+                description: None,
             },
         )
         .expect("Update note failed");

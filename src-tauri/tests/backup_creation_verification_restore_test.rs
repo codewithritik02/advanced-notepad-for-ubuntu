@@ -71,6 +71,7 @@ fn test_backup_creation_with_representative_notes_attachments_settings_and_manif
             notebook_id: Some(nb_child.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .expect("create note1");
@@ -86,6 +87,7 @@ fn test_backup_creation_with_representative_notes_attachments_settings_and_manif
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note2");
@@ -280,6 +282,7 @@ fn test_restore_valid_backup_into_isolated_environment_and_compare_state() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .expect("create note");

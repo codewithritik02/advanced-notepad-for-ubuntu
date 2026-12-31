@@ -648,6 +648,7 @@ fn test_note_metadata_aggregation_and_metrics() {
             notebook_id: Some(nb_child.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .unwrap();

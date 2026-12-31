@@ -560,6 +560,7 @@ mod tests {
                 notebook_id: None,
                 is_favorite: Some(false),
                 is_pinned: Some(false),
+                description: None,
             },
         )
         .unwrap();

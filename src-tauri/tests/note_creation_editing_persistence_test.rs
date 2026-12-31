@@ -51,6 +51,7 @@ fn note_creation_with_standard_title_and_content_sets_authoritative_metadata() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("note creation must succeed");

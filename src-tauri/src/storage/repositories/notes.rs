@@ -106,6 +106,7 @@ impl NoteRepository {
         Ok(Note {
             id,
             title,
+            description: String::new(),
             content,
             format,
             notebook_id,
@@ -132,13 +133,20 @@ impl NoteRepository {
         let is_del_int: i32 = row.get(9)?;
         let deleted_at: Option<String> = row.get(10)?;
         let is_hidden_int: i32 = row.get(11).unwrap_or(0);
+        let raw_description: String = row.get::<_, String>(12).unwrap_or_default();
 
         let title = Self::decrypt_field_if_encrypted(&raw_title, &id, "title", dek)?;
         let content = Self::decrypt_field_if_encrypted(&raw_content, &id, "content", dek)?;
+        let description = if raw_description.is_empty() {
+            String::new()
+        } else {
+            Self::decrypt_field_if_encrypted(&raw_description, &id, "description", dek)?
+        };
 
         Ok(Note {
             id,
             title,
+            description,
             content,
             format,
             notebook_id,
@@ -164,8 +172,10 @@ impl NoteRepository {
         let id = uuid::Uuid::new_v4().to_string();
         let now = chrono::Utc::now().to_rfc3339();
         let title = dto.title.unwrap_or_else(|| "Untitled Note".to_string());
+        let description = dto.description.unwrap_or_default();
         let content = dto.content.unwrap_or_default();
         crate::storage::limits::validate_note_title(Some(&title))?;
+        crate::storage::limits::validate_note_description(Some(&description))?;
         crate::storage::limits::validate_note_content(Some(&content))?;
         let format = dto.format.unwrap_or_else(|| "txt".to_string());
         let is_favorite = dto.is_favorite.unwrap_or(false);
@@ -173,17 +183,23 @@ impl NoteRepository {
 
         let (plain_preview, content_chars) = compute_stored_preview(&content);
         let stored_title = Self::encrypt_field_if_needed(&title, &id, "title", dek)?;
+        let stored_description = if description.is_empty() {
+            String::new()
+        } else {
+            Self::encrypt_field_if_needed(&description, &id, "description", dek)?
+        };
         let stored_content = Self::encrypt_field_if_needed(&content, &id, "content", dek)?;
         let stored_preview = Self::encrypt_field_if_needed(&plain_preview, &id, "preview", dek)?;
 
         conn.execute(
             "INSERT INTO notes (
-                id, title, content, preview, content_chars, format, notebook_id, created_at, modified_at,
+                id, title, description, content, preview, content_chars, format, notebook_id, created_at, modified_at,
                 is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, NULL, 0)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, NULL, 0)",
             params![
                 id,
                 stored_title,
+                stored_description,
                 stored_content,
                 stored_preview,
                 content_chars,
@@ -199,6 +215,7 @@ impl NoteRepository {
         Ok(Note {
             id,
             title,
+            description,
             content,
             format,
             notebook_id: dto.notebook_id,
@@ -233,8 +250,10 @@ impl NoteRepository {
         let id = uuid::Uuid::new_v4().to_string();
         let now = chrono::Utc::now().to_rfc3339();
         let title = dto.title.unwrap_or_else(|| "Untitled Note".to_string());
+        let description = dto.description.unwrap_or_default();
         let content = dto.content.unwrap_or_default();
         crate::storage::limits::validate_note_title(Some(&title))?;
+        crate::storage::limits::validate_note_description(Some(&description))?;
         crate::storage::limits::validate_note_content(Some(&content))?;
         let format = dto.format.unwrap_or_else(|| "txt".to_string());
         let is_favorite = dto.is_favorite.unwrap_or(false);
@@ -242,17 +261,23 @@ impl NoteRepository {
 
         let (plain_preview, content_chars) = compute_stored_preview(&content);
         let stored_title = Self::encrypt_field_if_needed(&title, &id, "title", dek)?;
+        let stored_description = if description.is_empty() {
+            String::new()
+        } else {
+            Self::encrypt_field_if_needed(&description, &id, "description", dek)?
+        };
         let stored_content = Self::encrypt_field_if_needed(&content, &id, "content", dek)?;
         let stored_preview = Self::encrypt_field_if_needed(&plain_preview, &id, "preview", dek)?;
 
         tx.execute(
             "INSERT INTO notes (
-                id, title, content, preview, content_chars, format, notebook_id, created_at, modified_at,
+                id, title, description, content, preview, content_chars, format, notebook_id, created_at, modified_at,
                 is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, NULL, 0)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0, NULL, 0)",
             params![
                 id,
                 stored_title,
+                stored_description,
                 stored_content,
                 stored_preview,
                 content_chars,
@@ -277,6 +302,7 @@ impl NoteRepository {
         Ok(Note {
             id,
             title,
+            description,
             content,
             format,
             notebook_id: dto.notebook_id,
@@ -301,7 +327,7 @@ impl NoteRepository {
     ) -> Result<Option<Note>, StorageError> {
         let mut stmt = conn.prepare(
             "SELECT id, title, content, format, notebook_id, created_at, modified_at,
-                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden, description
              FROM notes
              WHERE id = ?1",
         )?;
@@ -326,7 +352,7 @@ impl NoteRepository {
     ) -> Result<Option<Note>, StorageError> {
         let mut stmt = conn.prepare(
             "SELECT id, title, content, format, notebook_id, created_at, modified_at,
-                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden, description
              FROM notes
              WHERE id = ?1 AND is_deleted = 0",
         )?;
@@ -351,7 +377,7 @@ impl NoteRepository {
     ) -> Result<Option<Note>, StorageError> {
         let mut stmt = conn.prepare(
             "SELECT id, title, content, format, notebook_id, created_at, modified_at,
-                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden, description
              FROM notes
              WHERE id = ?1 AND is_deleted = 1",
         )?;
@@ -387,7 +413,7 @@ impl NoteRepository {
     ) -> Result<Vec<Note>, StorageError> {
         let mut stmt = conn.prepare(
             "SELECT id, title, content, format, notebook_id, created_at, modified_at,
-                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden, description
              FROM notes
              WHERE is_deleted = 1
              ORDER BY deleted_at DESC, id ASC",
@@ -674,7 +700,7 @@ impl NoteRepository {
         } else {
             String::from(
                 "SELECT id, title, content, format, notebook_id, created_at, modified_at,
-                        is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+                        is_favorite, is_pinned, is_deleted, deleted_at, is_hidden, description
                  FROM notes
                  WHERE 1=1",
             )
@@ -771,10 +797,25 @@ impl NoteRepository {
         }
 
         let now = chrono::Utc::now().to_rfc3339();
+        let title_changed = dto.title.as_deref().is_some_and(|t| t != existing.title);
+        let content_changed = dto.content.as_deref().is_some_and(|c| c != existing.content);
+        let description_changed = dto
+            .description
+            .as_deref()
+            .is_some_and(|d| d != existing.description);
+
         let title = dto.title.unwrap_or(existing.title);
+        let description = dto.description.unwrap_or(existing.description);
         let content = dto.content.unwrap_or(existing.content);
-        crate::storage::limits::validate_note_title(Some(&title))?;
-        crate::storage::limits::validate_note_content(Some(&content))?;
+        if title_changed {
+            crate::storage::limits::validate_note_title(Some(&title))?;
+        }
+        if description_changed {
+            crate::storage::limits::validate_note_description(Some(&description))?;
+        }
+        if content_changed {
+            crate::storage::limits::validate_note_content(Some(&content))?;
+        }
         let format = dto.format.unwrap_or(existing.format);
         let notebook_id = dto.notebook_id.or(existing.notebook_id);
         let is_favorite = dto.is_favorite.unwrap_or(existing.is_favorite);
@@ -789,37 +830,119 @@ impl NoteRepository {
             existing.deleted_at
         };
 
-        let (plain_preview, content_chars) = compute_stored_preview(&content);
-        let stored_title = Self::encrypt_field_if_needed(&title, id, "title", dek)?;
-        let stored_content = Self::encrypt_field_if_needed(&content, id, "content", dek)?;
-        let stored_preview = Self::encrypt_field_if_needed(&plain_preview, id, "preview", dek)?;
+        // Fast path: when neither title nor content changed, skip re-encrypting the body/preview
+        // and omit `title, content` from the UPDATE so the FTS5 trigger (`notes_fts_au`) does not fire.
+        if !title_changed && !content_changed {
+            if description_changed {
+                let stored_description = if description.is_empty() {
+                    String::new()
+                } else {
+                    Self::encrypt_field_if_needed(&description, id, "description", dek)?
+                };
+                conn.execute(
+                    "UPDATE notes
+                     SET description = ?1, format = ?2, notebook_id = ?3,
+                         modified_at = ?4, is_favorite = ?5, is_pinned = ?6,
+                         is_deleted = ?7, deleted_at = ?8, is_hidden = ?9
+                     WHERE id = ?10",
+                    params![
+                        stored_description,
+                        format,
+                        notebook_id,
+                        now,
+                        if is_favorite { 1 } else { 0 },
+                        if is_pinned { 1 } else { 0 },
+                        if is_deleted { 1 } else { 0 },
+                        deleted_at,
+                        if is_hidden { 1 } else { 0 },
+                        id,
+                    ],
+                )?;
+            } else {
+                conn.execute(
+                    "UPDATE notes
+                     SET format = ?1, notebook_id = ?2,
+                         modified_at = ?3, is_favorite = ?4, is_pinned = ?5,
+                         is_deleted = ?6, deleted_at = ?7, is_hidden = ?8
+                     WHERE id = ?9",
+                    params![
+                        format,
+                        notebook_id,
+                        now,
+                        if is_favorite { 1 } else { 0 },
+                        if is_pinned { 1 } else { 0 },
+                        if is_deleted { 1 } else { 0 },
+                        deleted_at,
+                        if is_hidden { 1 } else { 0 },
+                        id,
+                    ],
+                )?;
+            }
+        } else {
+            let (plain_preview, content_chars) = compute_stored_preview(&content);
+            let stored_title = Self::encrypt_field_if_needed(&title, id, "title", dek)?;
+            let stored_content = Self::encrypt_field_if_needed(&content, id, "content", dek)?;
+            let stored_preview = Self::encrypt_field_if_needed(&plain_preview, id, "preview", dek)?;
 
-        conn.execute(
-            "UPDATE notes
-             SET title = ?1, content = ?2, preview = ?3, content_chars = ?4, format = ?5, notebook_id = ?6,
-                 modified_at = ?7, is_favorite = ?8, is_pinned = ?9,
-                 is_deleted = ?10, deleted_at = ?11, is_hidden = ?12
-             WHERE id = ?13",
-            params![
-                stored_title,
-                stored_content,
-                stored_preview,
-                content_chars,
-                format,
-                notebook_id,
-                now,
-                if is_favorite { 1 } else { 0 },
-                if is_pinned { 1 } else { 0 },
-                if is_deleted { 1 } else { 0 },
-                deleted_at,
-                if is_hidden { 1 } else { 0 },
-                id,
-            ],
-        )?;
+            if description_changed {
+                let stored_description = if description.is_empty() {
+                    String::new()
+                } else {
+                    Self::encrypt_field_if_needed(&description, id, "description", dek)?
+                };
+                conn.execute(
+                    "UPDATE notes
+                     SET title = ?1, description = ?2, content = ?3, preview = ?4, content_chars = ?5, format = ?6, notebook_id = ?7,
+                         modified_at = ?8, is_favorite = ?9, is_pinned = ?10,
+                         is_deleted = ?11, deleted_at = ?12, is_hidden = ?13
+                     WHERE id = ?14",
+                    params![
+                        stored_title,
+                        stored_description,
+                        stored_content,
+                        stored_preview,
+                        content_chars,
+                        format,
+                        notebook_id,
+                        now,
+                        if is_favorite { 1 } else { 0 },
+                        if is_pinned { 1 } else { 0 },
+                        if is_deleted { 1 } else { 0 },
+                        deleted_at,
+                        if is_hidden { 1 } else { 0 },
+                        id,
+                    ],
+                )?;
+            } else {
+                conn.execute(
+                    "UPDATE notes
+                     SET title = ?1, content = ?2, preview = ?3, content_chars = ?4, format = ?5, notebook_id = ?6,
+                         modified_at = ?7, is_favorite = ?8, is_pinned = ?9,
+                         is_deleted = ?10, deleted_at = ?11, is_hidden = ?12
+                     WHERE id = ?13",
+                    params![
+                        stored_title,
+                        stored_content,
+                        stored_preview,
+                        content_chars,
+                        format,
+                        notebook_id,
+                        now,
+                        if is_favorite { 1 } else { 0 },
+                        if is_pinned { 1 } else { 0 },
+                        if is_deleted { 1 } else { 0 },
+                        deleted_at,
+                        if is_hidden { 1 } else { 0 },
+                        id,
+                    ],
+                )?;
+            }
+        }
 
         Ok(Note {
             id: id.to_string(),
             title,
+            description,
             content,
             format,
             notebook_id,
@@ -1187,7 +1310,7 @@ impl NoteRepository {
         } else {
             String::from(
                 "SELECT id, title, content, format, notebook_id, created_at, modified_at,
-                        is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+                        is_favorite, is_pinned, is_deleted, deleted_at, is_hidden, description
                  FROM notes
                  WHERE is_deleted = 0 AND is_favorite = 1",
             )
@@ -1287,7 +1410,7 @@ impl NoteRepository {
         } else {
             String::from(
                 "SELECT n.id, n.title, n.content, n.format, n.notebook_id, n.created_at, n.modified_at,
-                        n.is_favorite, n.is_pinned, n.is_deleted, n.deleted_at, n.is_hidden
+                        n.is_favorite, n.is_pinned, n.is_deleted, n.deleted_at, n.is_hidden, n.description
                  FROM note_tags nt
                  CROSS JOIN notes n ON n.id = nt.note_id
                  WHERE nt.tag_id = ?1

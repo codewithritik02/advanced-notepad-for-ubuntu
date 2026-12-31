@@ -49,6 +49,7 @@ fn test_trash_service_soft_delete_lifecycle_and_validation() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -143,6 +144,7 @@ fn test_trash_service_restore_lifecycle_and_notebook_handling() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -253,6 +255,7 @@ fn test_trash_service_permanent_delete_lifecycle_and_validation() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -288,6 +291,7 @@ fn test_trash_service_permanent_delete_lifecycle_and_validation() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();

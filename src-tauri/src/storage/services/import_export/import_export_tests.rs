@@ -1176,6 +1176,7 @@ Check out our related note: [System Design](note:550e8400-e29b-41d4-a716-4466554
                 notebook_id: None,
                 is_favorite: Some(true),
                 is_pinned: Some(false),
+                description: None,
             },
         )
         .unwrap();
@@ -1198,6 +1199,7 @@ Check out our related note: [System Design](note:550e8400-e29b-41d4-a716-4466554
                 notebook_id: None,
                 is_favorite: Some(false),
                 is_pinned: Some(false),
+                description: None,
             },
         )
         .unwrap();
@@ -2011,6 +2013,7 @@ Check out our related note: [System Design](note:550e8400-e29b-41d4-a716-4466554
                 notebook_id: None,
                 is_favorite: Some(false),
                 is_pinned: Some(false),
+                description: None,
             },
         )
         .unwrap();

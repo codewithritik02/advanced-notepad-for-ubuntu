@@ -27,6 +27,7 @@ fn test_task_15_preview_restore_valid_archive() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -40,6 +41,7 @@ fn test_task_15_preview_restore_valid_archive() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -135,6 +137,7 @@ fn test_task_16_create_recovery_checkpoint_success() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -148,6 +151,7 @@ fn test_task_16_create_recovery_checkpoint_success() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -212,6 +216,7 @@ fn test_task_16_checkpoint_collision_and_immutability() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -287,6 +292,7 @@ fn test_task_16_create_recovery_checkpoint_aborts_on_failure_leaves_live_db_unto
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .unwrap();
@@ -359,6 +365,7 @@ fn test_task_17_stage_restore_valid_archive_and_cleanup() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -654,6 +661,7 @@ fn test_task_19_execute_restore_happy_path_success() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -674,6 +682,7 @@ fn test_task_19_execute_restore_happy_path_success() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -686,6 +695,7 @@ fn test_task_19_execute_restore_happy_path_success() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -788,6 +798,7 @@ fn test_task_19_perform_rollback_restores_pre_restore_state() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -890,6 +901,7 @@ fn test_task_19_crash_recovery_from_marker_during_interrupted_restore() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -969,6 +981,7 @@ fn test_task_19_execute_restore_aborts_on_invalid_backup_leaving_live_data_untou
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -1039,6 +1052,7 @@ fn test_task_20_verify_and_reinitialize_activated_state_success() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -1102,6 +1116,7 @@ fn test_task_20_verify_and_reinitialize_fails_on_missing_attachment_file() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -1151,6 +1166,7 @@ fn test_task_20_restored_database_survives_controlled_restart() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -1175,6 +1191,7 @@ fn test_task_20_restored_database_survives_controlled_restart() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();

@@ -184,6 +184,13 @@ DROP INDEX IF EXISTS idx_notes_favorite_visible_list;
 DROP INDEX IF EXISTS idx_notes_trash_visible_lifecycle;
 "#;
 
+/// SQL DDL adding an optional note description column (Migration 010, additive only).
+/// Stored encrypted (AAD `notes:{id}:description`) when non-empty and encryption is enabled.
+/// Intentionally excluded from FTS5 triggers and preview list queries for zero overhead.
+pub const MIGRATION_010_NOTE_DESCRIPTION_SQL: &str = r#"
+ALTER TABLE notes ADD COLUMN description TEXT NOT NULL DEFAULT '';
+"#;
+
 /// SQL DDL for Note listing and ordering optimization (Phase 13, Task 9)
 pub const NOTE_LIST_INDEXES_SQL: &str = r#"
 -- 1. Covering index for active notes listing and sorting

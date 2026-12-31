@@ -55,6 +55,7 @@ fn test_note_lifecycle_and_trash_domain_models() {
     let active_note = Note {
         id: "n-1".to_string(),
         title: "Active Note".to_string(),
+        description: String::new(),
         content: "Hello world".to_string(),
         format: "txt".to_string(),
         notebook_id: None,
@@ -74,6 +75,7 @@ fn test_note_lifecycle_and_trash_domain_models() {
     let trashed_note = Note {
         id: "n-2".to_string(),
         title: "Deleted Note".to_string(),
+        description: String::new(),
         content: "Old content".to_string(),
         format: "md".to_string(),
         notebook_id: Some("nb-1".to_string()),

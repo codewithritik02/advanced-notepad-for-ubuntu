@@ -84,6 +84,7 @@ fn test_reopen_and_persistence_across_connections() {
                 notebook_id: Some(nb_id.clone()),
                 is_favorite: Some(true),
                 is_pinned: Some(true),
+                description: None,
             },
         )
         .expect("Note create failed");
@@ -4496,6 +4497,7 @@ fn test_task_29_canonical_note_metadata_model() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("Create note");
@@ -4647,6 +4649,7 @@ fn test_task_31_metadata_readonly_rules_and_immutability() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("Create note");
@@ -5001,6 +5004,7 @@ fn test_task_35_tag_removal_preserves_content_title_notebook_favorite() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note");
@@ -5411,6 +5415,7 @@ fn test_task_39_tag_delete_propagation_notes_untouched_assignments_disappear() {
                 notebook_id: nb_id,
                 is_favorite: Some(is_fav),
                 is_pinned: Some(false),
+                description: None,
             },
         )
         .expect("create note");
@@ -5547,6 +5552,7 @@ fn test_task_40_favorite_tag_notebook_simultaneous_interaction_and_coherence() {
             notebook_id: Some(projects.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note");
@@ -9691,6 +9697,7 @@ fn test_phase10_task_22_txt_and_md_import_export_lifecycle() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -9706,6 +9713,7 @@ fn test_phase10_task_22_txt_and_md_import_export_lifecycle() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -9860,6 +9868,7 @@ fn test_phase10_task_22_structured_json_roundtrip_with_internal_links_and_hierar
             notebook_id: Some(nb_child.id.clone()),
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -9878,6 +9887,7 @@ fn test_phase10_task_22_structured_json_roundtrip_with_internal_links_and_hierar
             notebook_id: Some(nb_child.id.clone()),
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -9979,6 +9989,7 @@ fn test_phase10_task_22_collision_and_cancellation_invariants() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10028,6 +10039,7 @@ fn test_phase10_task_22_collision_and_cancellation_invariants() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10040,6 +10052,7 @@ fn test_phase10_task_22_collision_and_cancellation_invariants() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10101,6 +10114,7 @@ fn test_phase10_task_24_security_data_integrity_and_performance_verification() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .unwrap();
@@ -10298,6 +10312,7 @@ fn test_phase10_task_24_security_data_integrity_and_performance_verification() {
                 notebook_id: None,
                 is_favorite: Some(false),
                 is_pinned: Some(false),
+                description: None,
             },
         )
         .unwrap();
@@ -10384,6 +10399,7 @@ fn test_phase11_task_13_backup_listing_and_metadata_suite() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10396,6 +10412,7 @@ fn test_phase11_task_13_backup_listing_and_metadata_suite() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10505,6 +10522,7 @@ fn test_phase11_task_14_backup_validation_suite() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10518,6 +10536,7 @@ fn test_phase11_task_14_backup_validation_suite() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10624,6 +10643,7 @@ fn test_phase11_task_15_restore_preview_and_confirmation_suite() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10637,6 +10657,7 @@ fn test_phase11_task_15_restore_preview_and_confirmation_suite() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10726,6 +10747,7 @@ fn test_phase11_task_16_recovery_checkpoint_suite() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -10739,6 +10761,7 @@ fn test_phase11_task_16_recovery_checkpoint_suite() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .unwrap();
@@ -15027,6 +15050,7 @@ fn test_phase13_task_9_note_list_indexes_and_performance_invariants() {
                 is_favorite: Some(i % 2 == 0),
                 is_pinned: Some(i == 0 || i == 5),
                 format: Some("txt".to_string()),
+                description: None,
             },
         )
         .expect("Create note");
@@ -16653,6 +16677,7 @@ fn test_phase13_task_14_review_trash_restore_and_permanent_deletion() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .expect("Create note 1");
@@ -16669,6 +16694,7 @@ fn test_phase13_task_14_review_trash_restore_and_permanent_deletion() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("Create note 2");
@@ -17150,6 +17176,7 @@ fn test_phase13_task_16_validate_unicode_special_characters_and_unusual_content(
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .expect("Create note with unusual unicode content");

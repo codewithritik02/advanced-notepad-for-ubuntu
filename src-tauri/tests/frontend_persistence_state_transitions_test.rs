@@ -31,6 +31,7 @@ fn test_note_selection_loading_and_not_found_transitions() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("creation should succeed");
@@ -59,6 +60,7 @@ fn test_editor_save_transitions_monotonic_timestamps_and_error_isolation() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("note created");
@@ -82,6 +84,7 @@ fn test_editor_save_transitions_monotonic_timestamps_and_error_isolation() {
             is_pinned: None,
             is_deleted: None,
             is_hidden: None,
+            description: None,
         },
     )
     .expect("first update succeeds");
@@ -112,6 +115,7 @@ fn test_editor_save_transitions_monotonic_timestamps_and_error_isolation() {
             is_pinned: None,
             is_deleted: None,
             is_hidden: None,
+            description: None,
         },
     );
 
@@ -168,6 +172,7 @@ fn test_sidebar_notebook_selection_note_movement_and_unfiling_transitions() {
             notebook_id: Some(nb_a.id.clone()),
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note in nb A");
@@ -187,6 +192,7 @@ fn test_sidebar_notebook_selection_note_movement_and_unfiling_transitions() {
             is_pinned: None,
             is_deleted: None,
             is_hidden: None,
+            description: None,
         },
     )
     .expect("move note to nb B");
@@ -219,6 +225,7 @@ fn test_tag_assignment_removal_and_favorite_toggle_transitions() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note");
@@ -253,6 +260,7 @@ fn test_tag_assignment_removal_and_favorite_toggle_transitions() {
             is_pinned: None,
             is_deleted: None,
             is_hidden: None,
+            description: None,
         },
     )
     .expect("toggle favorite true");
@@ -270,6 +278,7 @@ fn test_tag_assignment_removal_and_favorite_toggle_transitions() {
             is_pinned: None,
             is_deleted: None,
             is_hidden: None,
+            description: None,
         },
     )
     .expect("toggle favorite false");
@@ -290,6 +299,7 @@ fn test_trash_soft_delete_restore_and_permanent_delete_lifecycle_transitions() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .expect("note created");
@@ -347,6 +357,7 @@ fn test_search_index_live_synchronization_and_trash_exclusion_transitions() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create");
@@ -369,6 +380,7 @@ fn test_search_index_live_synchronization_and_trash_exclusion_transitions() {
             is_pinned: None,
             is_deleted: None,
             is_hidden: None,
+            description: None,
         },
     )
     .expect("update");
@@ -403,6 +415,7 @@ fn test_attachment_lifecycle_add_list_delete_transitions() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
     )
     .expect("note");

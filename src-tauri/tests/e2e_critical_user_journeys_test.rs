@@ -56,6 +56,7 @@ fn test_workflow_a_basic_note_persistence_and_restart() {
                 notebook_id: None,
                 is_favorite: Some(false),
                 is_pinned: Some(false),
+                description: None,
             },
         )
         .expect("[Workflow A: Step 2] Failed to create note");
@@ -79,6 +80,7 @@ fn test_workflow_a_basic_note_persistence_and_restart() {
                 is_pinned: None,
                 is_deleted: None,
                 is_hidden: None,
+                description: None,
             },
         )
         .expect("[Workflow A: Step 3] Failed to enter title and content");
@@ -181,6 +183,7 @@ fn test_workflow_b_organization_and_search() {
             notebook_id: Some(notebook.id.clone()),
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("[Workflow B: Step 2] Failed to create note in notebook");
@@ -346,6 +349,7 @@ fn test_workflow_d_trash_and_recovery() {
             notebook_id: None,
             is_favorite: Some(true),
             is_pinned: Some(true),
+            description: None,
         },
     )
     .expect("[Workflow D: Step 1] Failed to create note");
@@ -542,6 +546,7 @@ fn test_workflow_f_backup_and_restore() {
             notebook_id: Some(nb.id.clone()),
             is_favorite: Some(true),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note");

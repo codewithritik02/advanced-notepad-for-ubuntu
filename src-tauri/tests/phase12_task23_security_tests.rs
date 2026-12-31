@@ -422,6 +422,7 @@ fn test_storage_protected_note_lifecycle_and_locked_rejection() {
         notebook_id: None,
         is_favorite: None,
         is_pinned: None,
+        description: None,
     };
     let note =
         NoteRepository::create_with_key(&conn, create_dto, Some(&dek)).expect("Create note failed");
@@ -506,6 +507,7 @@ fn test_storage_protected_note_updates_produce_fresh_nonces() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
         Some(&dek),
     )
@@ -527,6 +529,7 @@ fn test_storage_protected_note_updates_produce_fresh_nonces() {
         is_pinned: None,
         is_deleted: None,
         is_hidden: None,
+        description: None,
     };
     NoteRepository::update_with_key(&conn, &note.id, update_dto, Some(&dek))
         .expect("Update failed");
@@ -575,6 +578,7 @@ fn test_storage_protected_attachment_storage_and_verification() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
         Some(&dek),
     )
@@ -682,6 +686,7 @@ fn test_storage_database_reopen_persists_encryption_and_locks() {
                 notebook_id: None,
                 is_favorite: None,
                 is_pinned: None,
+                description: None,
             },
             Some(&dek),
         )
@@ -755,6 +760,7 @@ fn test_storage_search_behavior_under_encryption_and_lock() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
         Some(&dek),
     )
@@ -807,6 +813,7 @@ fn test_storage_tampered_ciphertext_classification_and_user_messaging() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
         Some(&dek),
     )
@@ -904,6 +911,7 @@ fn test_storage_temporary_staging_file_cleanup_guarantee() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
         Some(&dek),
     )
@@ -948,6 +956,7 @@ fn test_migration_successful_from_unencrypted_installation() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
     )
     .expect("Create note 1 failed");
@@ -961,6 +970,7 @@ fn test_migration_successful_from_unencrypted_installation() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
     )
     .expect("Create note 2 failed");
@@ -1088,6 +1098,7 @@ fn test_migration_large_note_preservation() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
     )
     .expect("Create large note failed");
@@ -1135,6 +1146,7 @@ fn test_migration_unicode_multilingual_and_emoji_preservation() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
     )
     .expect("Create unicode note failed");
@@ -1182,6 +1194,7 @@ fn test_migration_attachment_binary_preservation() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
     )
     .expect("Create failed");
@@ -1288,6 +1301,7 @@ fn test_migration_rollback_interrupted_migration_restores_authoritative_state() 
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
     )
     .expect("Create note failed");
@@ -1437,6 +1451,7 @@ fn test_migration_restore_of_compatible_encrypted_backup() {
             notebook_id: None,
             is_favorite: None,
             is_pinned: None,
+            description: None,
         },
         Some(&dek_src),
     )

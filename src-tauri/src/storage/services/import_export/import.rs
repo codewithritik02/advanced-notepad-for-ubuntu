@@ -492,6 +492,7 @@ impl ImportExportService {
                         &tx,
                         CreateNoteDto {
                             title: Some(final_title.clone()),
+                            description: None,
                             content: Some(validated.text),
                             format: Some(note_format),
                             notebook_id: request.options.target_notebook_id.clone(),

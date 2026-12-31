@@ -104,6 +104,7 @@ fn regression_def_04_executable_attachment_extension_blocked() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note");
@@ -143,6 +144,7 @@ fn regression_def_05_fts5_index_synchronization_and_soft_delete_exclusion() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note");
@@ -165,6 +167,7 @@ fn regression_def_05_fts5_index_synchronization_and_soft_delete_exclusion() {
             is_pinned: None,
             is_deleted: None,
             is_hidden: None,
+            description: None,
         },
     )
     .expect("update note");
@@ -189,6 +192,7 @@ fn regression_def_05_fts5_index_synchronization_and_soft_delete_exclusion() {
             is_pinned: None,
             is_deleted: None,
             is_hidden: None,
+            description: None,
         },
     )
     .expect("re-add keyword");
@@ -241,6 +245,7 @@ fn regression_def_06_notebook_deletion_unfiles_notes_without_deleting() {
             notebook_id: Some(notebook.id.clone()),
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note 1");
@@ -254,6 +259,7 @@ fn regression_def_06_notebook_deletion_unfiles_notes_without_deleting() {
             notebook_id: Some(notebook.id.clone()),
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     )
     .expect("create note 2");
@@ -305,6 +311,7 @@ fn regression_def_10_oversized_note_title_and_body_boundaries_enforced() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     );
     assert!(
@@ -323,6 +330,7 @@ fn regression_def_10_oversized_note_title_and_body_boundaries_enforced() {
             notebook_id: None,
             is_favorite: Some(false),
             is_pinned: Some(false),
+            description: None,
         },
     );
     assert!(
