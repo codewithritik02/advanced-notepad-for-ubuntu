@@ -2737,3 +2737,214 @@ Check out our related note: [System Design](note:550e8400-e29b-41d4-a716-4466554
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn test_encrypted_duplicate_index_and_intra_batch_dedup() {
+        use crate::storage::crypto::{
+            generate_dek, generate_salt, EncryptionMetadata, KdfConfig, WrappedKey,
+            ENCRYPTION_METADATA_KEY,
+        };
+        use crate::storage::repositories::SettingsRepository;
+
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::storage::migrations::run_migrations(&mut conn).unwrap();
+        let dek = generate_dek();
+
+        // Mark DB as encrypted using valid metadata
+        let meta = EncryptionMetadata::new(
+            KdfConfig::default_profile(generate_salt()),
+            WrappedKey::new(&[0u8; 12], &[0u8; 32], &[0u8; 16]),
+        );
+        SettingsRepository::set(&conn, ENCRYPTION_METADATA_KEY, &meta.to_json().unwrap()).unwrap();
+
+        // Seed encrypted active notes + one trashed note
+        let existing = NoteRepository::create_with_key(
+            &conn,
+            CreateNoteDto {
+                title: Some("Alpha".to_string()),
+                description: None,
+                content: Some("Secret body alpha".to_string()),
+                format: Some("txt".to_string()),
+                notebook_id: None,
+                is_favorite: Some(false),
+                is_pinned: Some(false),
+            },
+            Some(&dek),
+        )
+        .unwrap();
+        let trashed = NoteRepository::create_with_key(
+            &conn,
+            CreateNoteDto {
+                title: Some("Trashed".to_string()),
+                description: None,
+                content: Some("Old deleted secret".to_string()),
+                format: Some("txt".to_string()),
+                notebook_id: None,
+                is_favorite: Some(false),
+                is_pinned: Some(false),
+            },
+            Some(&dek),
+        )
+        .unwrap();
+        NoteRepository::soft_delete_with_key(&conn, &trashed.id, Some(&dek)).unwrap();
+
+        let _blank = NoteRepository::create_with_key(
+            &conn,
+            CreateNoteDto {
+                title: Some("EmptyOne".to_string()),
+                description: None,
+                content: Some("   ".to_string()),
+                format: Some("txt".to_string()),
+                notebook_id: None,
+                is_favorite: Some(false),
+                is_pinned: Some(false),
+            },
+            Some(&dek),
+        )
+        .unwrap();
+
+        // Locked check rejects missing key
+        assert!(matches!(
+            ImportExportService::check_duplicate_with_key(
+                &conn,
+                "Alpha",
+                "Secret body alpha",
+                None
+            ),
+            Err(StorageError::Crypto(_))
+        ));
+
+        // ExactMatch, ContentMatch, TitleCollisionOnly, whitespace non-content match, trashed ignored
+        assert_eq!(
+            ImportExportService::check_duplicate_with_key(
+                &conn,
+                "Alpha",
+                "Secret body alpha",
+                Some(&dek)
+            )
+            .unwrap(),
+            DuplicateMatch::ExactMatch {
+                existing_id: existing.id.clone(),
+                existing_title: "Alpha".to_string(),
+            }
+        );
+        assert_eq!(
+            ImportExportService::check_duplicate_with_key(
+                &conn,
+                "Renamed Alpha",
+                "Secret body alpha",
+                Some(&dek)
+            )
+            .unwrap(),
+            DuplicateMatch::ContentMatch {
+                existing_id: existing.id.clone(),
+                existing_title: "Alpha".to_string(),
+            }
+        );
+        assert_eq!(
+            ImportExportService::check_duplicate_with_key(
+                &conn,
+                "Alpha",
+                "Different body",
+                Some(&dek)
+            )
+            .unwrap(),
+            DuplicateMatch::TitleCollisionOnly {
+                existing_id: existing.id.clone(),
+                existing_title: "Alpha".to_string(),
+            }
+        );
+        assert_eq!(
+            ImportExportService::check_duplicate_with_key(&conn, "OtherEmpty", "   ", Some(&dek))
+                .unwrap(),
+            DuplicateMatch::None
+        );
+        assert_eq!(
+            ImportExportService::check_duplicate_with_key(
+                &conn,
+                "Trashed",
+                "Old deleted secret",
+                Some(&dek)
+            )
+            .unwrap(),
+            DuplicateMatch::None
+        );
+
+        // Scan and execute batch including intra-batch duplicate files
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_enc_dup_idx_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let f_exact = temp_dir.join("Alpha.txt");
+        std::fs::write(&f_exact, "Secret body alpha").unwrap();
+        let f_content = temp_dir.join("CopyOfAlpha.txt");
+        std::fs::write(&f_content, "Secret body alpha").unwrap();
+        let f_title_only = temp_dir.join("Alpha_other.txt");
+        std::fs::write(&f_title_only, "Unique alpha content").unwrap();
+        let f_batch_1 = temp_dir.join("BatchNote1.txt");
+        std::fs::write(&f_batch_1, "Fresh batch body").unwrap();
+        let f_batch_2 = temp_dir.join("BatchNote2.txt");
+        std::fs::write(&f_batch_2, "Fresh batch body").unwrap();
+
+        let preview = ImportExportService::scan_candidates_with_key(
+            &conn,
+            &[
+                f_exact.to_string_lossy().into_owned(),
+                f_content.to_string_lossy().into_owned(),
+                f_title_only.to_string_lossy().into_owned(),
+                f_batch_1.to_string_lossy().into_owned(),
+                f_batch_2.to_string_lossy().into_owned(),
+            ],
+            Some(&dek),
+        )
+        .unwrap();
+        assert_eq!(preview.duplicate_files, 2); // f_exact + f_content
+
+        let req = ImportRequest {
+            candidates: vec![
+                ImportCandidateOverride {
+                    id: "c1".to_string(),
+                    file_path: f_exact.to_string_lossy().into_owned(),
+                    selected: true,
+                    custom_title: Some("Alpha".to_string()),
+                },
+                ImportCandidateOverride {
+                    id: "c2".to_string(),
+                    file_path: f_content.to_string_lossy().into_owned(),
+                    selected: true,
+                    custom_title: Some("CopyOfAlpha".to_string()),
+                },
+                ImportCandidateOverride {
+                    id: "c3".to_string(),
+                    file_path: f_title_only.to_string_lossy().into_owned(),
+                    selected: true,
+                    custom_title: Some("Alpha".to_string()), // Title collision only -> must import
+                },
+                ImportCandidateOverride {
+                    id: "c4".to_string(),
+                    file_path: f_batch_1.to_string_lossy().into_owned(),
+                    selected: true,
+                    custom_title: Some("Batch First".to_string()),
+                },
+                ImportCandidateOverride {
+                    id: "c5".to_string(),
+                    file_path: f_batch_2.to_string_lossy().into_owned(),
+                    selected: true,
+                    custom_title: Some("Batch Second".to_string()), // Same body as c4 -> must skip
+                },
+            ],
+            options: ImportOptions {
+                target_notebook_id: None,
+                duplicate_policy: DuplicatePolicy::SkipExact,
+            },
+            operation_id: None,
+        };
+
+        let summary = ImportExportService::execute_import_with_key(&mut conn, req, Some(&dek))
+            .unwrap();
+        assert_eq!(summary.imported_count, 2); // c3 + c4
+        assert_eq!(summary.skipped_count, 3); // c1 + c2 + c5
+        assert_eq!(summary.failed_count, 0);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }

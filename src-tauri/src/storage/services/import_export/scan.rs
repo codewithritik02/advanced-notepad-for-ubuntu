@@ -1,4 +1,6 @@
 use rusqlite::{params, Connection};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -14,6 +16,77 @@ use crate::storage::models::{
     ImportPreview, InterchangeDocument, ValidationStatus,
 };
 use crate::storage::repositories::{NoteRepository, NotebookRepository, SearchRepository};
+
+fn hash_content(content: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(content.as_bytes());
+    hasher.finalize().into()
+}
+
+/// In-memory O(1) duplicate index built once from decrypted active notes when encryption is enabled.
+/// Avoids O(N * M) full-table decryption during batch scan and execute import operations.
+#[derive(Debug, Default)]
+pub(super) struct DuplicateLookupIndex {
+    /// (title, sha256(content)) -> (id, title)
+    exact: HashMap<(String, [u8; 32]), (String, String)>,
+    /// sha256(content) -> (id, title) for non-whitespace content
+    content: HashMap<[u8; 32], (String, String)>,
+    /// title -> (id, title)
+    titles: HashMap<String, (String, String)>,
+}
+
+impl DuplicateLookupIndex {
+    /// Populates the index in a single pass over all active encrypted notes.
+    pub(super) fn build_from_db(conn: &Connection, dek: &SecretBytes) -> Result<Self, StorageError> {
+        let mut index = Self::default();
+        let active_notes = NoteRepository::list_active_with_key(conn, Some(dek))?;
+        for n in active_notes {
+            index.record_inserted(n.id, n.title, &n.content);
+        }
+        Ok(index)
+    }
+
+    /// Checks a candidate note against indexed active notes with exact precedence:
+    /// `ExactMatch` -> `ContentMatch` (non-whitespace only) -> `TitleCollisionOnly` -> `None`.
+    pub(super) fn check(&self, title: &str, content: &str) -> DuplicateMatch {
+        let digest = hash_content(content);
+        if let Some((existing_id, existing_title)) = self.exact.get(&(title.to_string(), digest)) {
+            return DuplicateMatch::ExactMatch {
+                existing_id: existing_id.clone(),
+                existing_title: existing_title.clone(),
+            };
+        }
+        if !content.trim().is_empty() {
+            if let Some((existing_id, existing_title)) = self.content.get(&digest) {
+                return DuplicateMatch::ContentMatch {
+                    existing_id: existing_id.clone(),
+                    existing_title: existing_title.clone(),
+                };
+            }
+        }
+        if let Some((existing_id, existing_title)) = self.titles.get(title) {
+            return DuplicateMatch::TitleCollisionOnly {
+                existing_id: existing_id.clone(),
+                existing_title: existing_title.clone(),
+            };
+        }
+        DuplicateMatch::None
+    }
+
+    /// Records a note loaded from DB or freshly committed during the same import batch.
+    /// Keeps the first-seen entry per key for deterministic duplicate reporting.
+    pub(super) fn record_inserted(&mut self, id: String, title: String, content: &str) {
+        let digest = hash_content(content);
+        let entry = (id, title.clone());
+        self.exact
+            .entry((title.clone(), digest))
+            .or_insert_with(|| entry.clone());
+        if !content.trim().is_empty() {
+            self.content.entry(digest).or_insert_with(|| entry.clone());
+        }
+        self.titles.entry(title).or_insert(entry);
+    }
+}
 
 impl ImportExportService {
     /// Detects the expected note format from a file path based on its extension.
@@ -373,6 +446,21 @@ impl ImportExportService {
         Self::check_duplicate_with_key(conn, title, content, None)
     }
 
+    /// Checks for duplicate notes using a prebuilt encrypted lookup index when provided,
+    /// avoiding repeated full-table decryption across batch candidates.
+    pub(super) fn check_duplicate_with_index(
+        conn: &Connection,
+        title: &str,
+        content: &str,
+        dek: Option<&SecretBytes>,
+        dup_index: Option<&DuplicateLookupIndex>,
+    ) -> Result<DuplicateMatch, StorageError> {
+        if let Some(index) = dup_index {
+            return Ok(index.check(title, content));
+        }
+        Self::check_duplicate_with_key(conn, title, content, dek)
+    }
+
     /// Checks for duplicate notes, correctly decrypting active notes when protected by encryption.
     pub fn check_duplicate_with_key(
         conn: &Connection,
@@ -386,34 +474,8 @@ impl ImportExportService {
                     "Application is locked. Please unlock first.".to_string(),
                 ));
             };
-            let active_notes = NoteRepository::list_active_with_key(conn, Some(key))?;
-            for n in &active_notes {
-                if n.title == title && n.content == content {
-                    return Ok(DuplicateMatch::ExactMatch {
-                        existing_id: n.id.clone(),
-                        existing_title: n.title.clone(),
-                    });
-                }
-            }
-            if !content.trim().is_empty() {
-                for n in &active_notes {
-                    if n.content == content {
-                        return Ok(DuplicateMatch::ContentMatch {
-                            existing_id: n.id.clone(),
-                            existing_title: n.title.clone(),
-                        });
-                    }
-                }
-            }
-            for n in &active_notes {
-                if n.title == title {
-                    return Ok(DuplicateMatch::TitleCollisionOnly {
-                        existing_id: n.id.clone(),
-                        existing_title: n.title.clone(),
-                    });
-                }
-            }
-            return Ok(DuplicateMatch::None);
+            let index = DuplicateLookupIndex::build_from_db(conn, key)?;
+            return Ok(index.check(title, content));
         }
 
         // 1. Check for exact title and exact content match
@@ -512,7 +574,8 @@ impl ImportExportService {
         raw_paths: &[String],
         dek: Option<&SecretBytes>,
     ) -> Result<ImportPreview, StorageError> {
-        if SearchRepository::is_encryption_enabled(conn) && dek.is_none() {
+        let is_encrypted = SearchRepository::is_encryption_enabled(conn);
+        if is_encrypted && dek.is_none() {
             return Err(StorageError::Crypto(
                 "Application is locked. Please unlock first.".to_string(),
             ));
@@ -531,6 +594,7 @@ impl ImportExportService {
         }
 
         let paths = Self::expand_and_validate_paths(raw_paths);
+        let mut dup_index: Option<DuplicateLookupIndex> = None;
         let mut candidates = Vec::new();
         let mut total_size_bytes: u64 = 0;
         let mut valid_count = 0;
@@ -728,11 +792,17 @@ impl ImportExportService {
 
                 if doc.notes.len() == 1 {
                     proposed_title = Self::sanitize_title(&doc.notes[0].title);
-                    Self::check_duplicate_with_key(
+                    if is_encrypted && dup_index.is_none() {
+                        if let Some(key) = dek {
+                            dup_index = Some(DuplicateLookupIndex::build_from_db(conn, key)?);
+                        }
+                    }
+                    Self::check_duplicate_with_index(
                         conn,
                         &proposed_title,
                         &doc.notes[0].content,
                         dek,
+                        dup_index.as_ref(),
                     )?
                 } else {
                     warnings.push(format!(
@@ -742,7 +812,18 @@ impl ImportExportService {
                     DuplicateMatch::None
                 }
             } else {
-                Self::check_duplicate_with_key(conn, &proposed_title, &validated.text, dek)?
+                if is_encrypted && dup_index.is_none() {
+                    if let Some(key) = dek {
+                        dup_index = Some(DuplicateLookupIndex::build_from_db(conn, key)?);
+                    }
+                }
+                Self::check_duplicate_with_index(
+                    conn,
+                    &proposed_title,
+                    &validated.text,
+                    dek,
+                    dup_index.as_ref(),
+                )?
             };
 
             let (is_duplicate, duplicate_note_id, duplicate_note_title) = match dup_match {
