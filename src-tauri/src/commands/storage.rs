@@ -487,11 +487,17 @@ pub fn move_notebook(
 pub fn delete_notebook(
     db: State<'_, Database>,
     session: State<'_, CryptoSession>,
+    search_cache: State<'_, EncryptedSearchCache>,
     id: String,
 ) -> Result<bool, String> {
     let _dek = get_active_dek(&session)?;
     let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NotebookRepository::delete(&mut conn, &id).map_err(|e| e.user_friendly_message())
+    let deleted =
+        NotebookRepository::delete(&mut conn, &id).map_err(|e| e.user_friendly_message())?;
+    if deleted {
+        search_cache.clear();
+    }
+    Ok(deleted)
 }
 
 #[tauri::command]
@@ -731,8 +737,9 @@ pub fn search_notes(
 #[tauri::command]
 pub fn diagnose_search_index(
     db: State<'_, Database>,
-    _session: State<'_, CryptoSession>,
+    session: State<'_, CryptoSession>,
 ) -> Result<SearchIndexDiagnostic, String> {
+    let _dek = get_active_dek(&session)?;
     db.with_reader(|conn| SearchService::diagnose_index(conn).map_err(|e| e.user_friendly_message()))?
 }
 
@@ -740,8 +747,9 @@ pub fn diagnose_search_index(
 #[tauri::command]
 pub fn rebuild_search_index(
     db: State<'_, Database>,
-    _session: State<'_, CryptoSession>,
+    session: State<'_, CryptoSession>,
 ) -> Result<(), String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db
         .conn
         .lock()
@@ -949,8 +957,10 @@ pub fn check_attachment_consistency(
 #[tauri::command]
 pub fn cleanup_abandoned_temp_files(
     paths: State<'_, StoragePaths>,
+    session: State<'_, CryptoSession>,
     older_than_seconds: Option<u64>,
 ) -> Result<usize, String> {
+    let _dek = get_active_dek(&session)?;
     let storage = AttachmentStorage::new((*paths).clone());
     let age = older_than_seconds.unwrap_or(60);
 
@@ -962,8 +972,10 @@ pub fn cleanup_abandoned_temp_files(
 #[tauri::command]
 pub fn retry_note_attachment_cleanup(
     paths: State<'_, StoragePaths>,
+    session: State<'_, CryptoSession>,
     note_id: String,
 ) -> Result<bool, String> {
+    let _dek = get_active_dek(&session)?;
     let storage = AttachmentStorage::new((*paths).clone());
     storage
         .remove_note_directory(&note_id)
@@ -976,7 +988,9 @@ pub fn retry_note_attachment_cleanup(
 pub fn cleanup_unreferenced_attachment_files(
     db: State<'_, Database>,
     paths: State<'_, StoragePaths>,
+    session: State<'_, CryptoSession>,
 ) -> Result<usize, String> {
+    let _dek = get_active_dek(&session)?;
     let conn = db
         .conn
         .lock()

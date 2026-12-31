@@ -119,6 +119,15 @@ struct FolderNames {
     notebook_dirs: std::collections::HashSet<String>,
 }
 
+struct NoteZipContext<'a> {
+    conn: &'a Connection,
+    storage: &'a AttachmentStorage,
+    dek: Option<&'a SecretBytes>,
+    options: zip::write::SimpleFileOptions,
+    folders: &'a mut FolderNames,
+    nb_cache: &'a mut std::collections::HashMap<String, Vec<String>>,
+}
+
 fn zip_error(error: zip::result::ZipError) -> StorageError {
     StorageError::Validation(format!("Could not write the ZIP archive: {error}"))
 }
@@ -243,16 +252,15 @@ impl ImportExportService {
                     message: Some("Export cancelled by user.".to_string()),
                 });
             } else {
-                match Self::write_note_folder(
+                let mut zip_ctx = NoteZipContext {
                     conn,
                     storage,
                     dek,
-                    &mut writer,
                     options,
-                    &meta.id,
-                    &mut folders,
-                    &mut nb_cache,
-                ) {
+                    folders: &mut folders,
+                    nb_cache: &mut nb_cache,
+                };
+                match Self::write_note_folder(&mut zip_ctx, &mut writer, &meta.id) {
                     Ok(skipped_assets) => {
                         exported += 1;
                         results.push(ExportFileResult {
@@ -322,15 +330,16 @@ impl ImportExportService {
 
     /// Writes one note folder. Returns how many attachments could not be read.
     fn write_note_folder<W: Write + std::io::Seek>(
-        conn: &Connection,
-        storage: &AttachmentStorage,
-        dek: Option<&SecretBytes>,
+        ctx: &mut NoteZipContext<'_>,
         writer: &mut zip::ZipWriter<W>,
-        options: zip::write::SimpleFileOptions,
         note_id: &str,
-        folders: &mut FolderNames,
-        nb_cache: &mut std::collections::HashMap<String, Vec<String>>,
     ) -> Result<usize, StorageError> {
+        let conn = ctx.conn;
+        let storage = ctx.storage;
+        let dek = ctx.dek;
+        let options = ctx.options;
+        let folders = &mut *ctx.folders;
+        let nb_cache = &mut *ctx.nb_cache;
         let note = NoteRepository::get_by_id_with_key(conn, note_id, dek)?
             .ok_or_else(|| StorageError::Validation("The note no longer exists.".to_string()))?;
         let dir = notebook_folder_segments(conn, note.notebook_id.as_deref(), nb_cache).join("/");

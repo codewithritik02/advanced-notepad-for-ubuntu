@@ -411,19 +411,25 @@ fn decrypt_v2_stream<R: Read, W: Write>(
     let mut final_flag = [0u8; 1];
 
     loop {
-        match reader.read(&mut len_buf[..1]) {
-            Ok(0) => break,
-            Ok(1) => {
+        let first_byte = loop {
+            match reader.read(&mut len_buf[..1]) {
+                Ok(n) => break n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    return Err(CryptoError::DecryptionFailed(format!(
+                        "Failed to read encrypted chunk header: {e}"
+                    )));
+                }
+            }
+        };
+        match first_byte {
+            0 => break,
+            1 => {
                 reader.read_exact(&mut len_buf[1..]).map_err(|_| {
                     CryptoError::TamperedOrCorrupted("Truncated chunk length header".into())
                 })?;
             }
-            Ok(_) => unreachable!(),
-            Err(e) => {
-                return Err(CryptoError::DecryptionFailed(format!(
-                    "Failed to read encrypted chunk header: {e}"
-                )));
-            }
+            _ => unreachable!(),
         }
         if saw_final {
             return Err(CryptoError::TamperedOrCorrupted(

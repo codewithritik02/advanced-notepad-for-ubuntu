@@ -2,6 +2,11 @@ use crate::storage::errors::StorageError;
 use crate::storage::models::{CreateNotebookDto, Notebook, UpdateNotebookDto};
 use rusqlite::{params, Connection, Row};
 
+type NotebookMaps = (
+    std::collections::HashMap<String, Notebook>,
+    std::collections::HashMap<String, Vec<String>>,
+);
+
 pub struct NotebookRepository;
 
 impl NotebookRepository {
@@ -15,15 +20,7 @@ impl NotebookRepository {
         })
     }
 
-    fn load_parent_and_children_maps(
-        conn: &Connection,
-    ) -> Result<
-        (
-            std::collections::HashMap<String, Notebook>,
-            std::collections::HashMap<String, Vec<String>>,
-        ),
-        StorageError,
-    > {
+    fn load_parent_and_children_maps(conn: &Connection) -> Result<NotebookMaps, StorageError> {
         let all = Self::list(conn)?;
         let mut by_id = std::collections::HashMap::with_capacity(all.len());
         let mut children: std::collections::HashMap<String, Vec<String>> =

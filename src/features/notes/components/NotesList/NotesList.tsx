@@ -117,6 +117,9 @@ export const NotesList = React.memo<NotesListProps>(({
   React.useEffect(() => {
     setRenderedCount(PAGE_SIZE);
     setScrollTop(0);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
   }, [listKey, searchQuery, mode]);
 
   React.useEffect(() => {

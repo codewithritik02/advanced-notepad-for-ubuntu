@@ -239,8 +239,17 @@ pub async fn execute_restore(
         let paths = app.state::<StoragePaths>();
         let session = app.state::<crate::storage::crypto::CryptoSession>();
         let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
-        // Ensure no read-only handle holds open the old database/WAL/SHM files during swap.
+        struct ReaderReopenGuard<'a>(&'a Database);
+        impl Drop for ReaderReopenGuard<'_> {
+            fn drop(&mut self) {
+                self.0.reopen_reader();
+            }
+        }
+
+        // Ensure no read-only handle holds open the old database/WAL/SHM files during swap,
+        // and guarantee it is reopened even if restore fails or panics.
         state.close_reader();
+        let reader_guard = ReaderReopenGuard(&state);
         let emit_handle = app.clone();
         let restore_result = RestoreService::execute_restore(
             &mut conn,
@@ -250,8 +259,7 @@ pub async fn execute_restore(
                 let _ = emit_handle.emit("backup-progress", evt);
             }),
         );
-        // Always reopen the reader handle whether restore succeeded or rolled back.
-        state.reopen_reader();
+        drop(reader_guard);
         app.state::<crate::storage::crypto::EncryptedSearchCache>()
             .clear();
         let res = restore_result.map_err(|e| e.user_friendly_message())?;

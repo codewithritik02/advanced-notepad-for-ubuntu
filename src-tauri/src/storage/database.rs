@@ -211,38 +211,32 @@ pub fn isolate_corrupted_database(db_path: &Path) -> Result<PathBuf, StorageErro
         ));
     }
 
+    let base_name = db_path
+        .file_name()
+        .ok_or_else(|| {
+            StorageError::InitializationFailed(format!(
+                "Database path '{}' has no file name to isolate",
+                db_path.display()
+            ))
+        })?
+        .to_string_lossy();
     let timestamp = chrono::Utc::now().format("%Y%m%d%H%M%S");
-    let corrupt_name = format!(
-        "{}.corrupt.{timestamp}",
-        db_path.file_name().unwrap().to_string_lossy()
-    );
+    let corrupt_name = format!("{base_name}.corrupt.{timestamp}");
     let corrupt_path = db_path.with_file_name(&corrupt_name);
 
     // Atomically rename database file
     std::fs::rename(db_path, &corrupt_path)?;
 
     // Also isolate WAL and SHM if present
-    let wal_path = db_path.with_file_name(format!(
-        "{}-wal",
-        db_path.file_name().unwrap().to_string_lossy()
-    ));
+    let wal_path = db_path.with_file_name(format!("{base_name}-wal"));
     if wal_path.exists() {
-        let corrupt_wal = db_path.with_file_name(format!(
-            "{}-wal.corrupt.{timestamp}",
-            db_path.file_name().unwrap().to_string_lossy()
-        ));
+        let corrupt_wal = db_path.with_file_name(format!("{base_name}-wal.corrupt.{timestamp}"));
         let _ = std::fs::rename(wal_path, corrupt_wal);
     }
 
-    let shm_path = db_path.with_file_name(format!(
-        "{}-shm",
-        db_path.file_name().unwrap().to_string_lossy()
-    ));
+    let shm_path = db_path.with_file_name(format!("{base_name}-shm"));
     if shm_path.exists() {
-        let corrupt_shm = db_path.with_file_name(format!(
-            "{}-shm.corrupt.{timestamp}",
-            db_path.file_name().unwrap().to_string_lossy()
-        ));
+        let corrupt_shm = db_path.with_file_name(format!("{base_name}-shm.corrupt.{timestamp}"));
         let _ = std::fs::rename(shm_path, corrupt_shm);
     }
 
