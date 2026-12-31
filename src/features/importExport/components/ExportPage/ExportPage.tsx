@@ -13,7 +13,7 @@ import type {
   TreeNoteItem,
 } from "../../../../services/storage/types";
 import { pickExportDestinationFile } from "../../services/fileDialog";
-import { sanitizeExportFilename } from "../../utils/exportFilename";
+import { sanitizeExportFilename } from "../../utils";
 import {
   UNFILED_FOLDER_KEY,
   buildExportTree,

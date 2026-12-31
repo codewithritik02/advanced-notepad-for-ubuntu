@@ -10,7 +10,7 @@ import {
   toggleFolderSelection,
   toggleNoteSelection,
 } from "../src/features/importExport/utils/exportSelection.ts";
-import { sanitizeExportFilename } from "../src/features/importExport/utils/exportFilename.ts";
+import { sanitizeExportFilename } from "../src/features/importExport/utils.ts";
 
 const makeNb = (id, name, parent_id = null) => ({
   id,
@@ -109,6 +109,7 @@ describe("Unified export selection tree helpers", () => {
       filtered.map((r) => (r.kind === "folder" ? `dir:${r.label}` : `note:${r.note.title}`)),
       ["dir:Work", "dir:SEO", "note:Backlinks"],
     );
-    assert.strictEqual(sanitizeExportFilename('  My/Note:*?"<>|  '), "My-Note-------");
+    assert.strictEqual(sanitizeExportFilename('  My/Note:*?"<>|  '), "MyNote");
+    assert.strictEqual(sanitizeExportFilename("CON"), "_CON");
   });
 });

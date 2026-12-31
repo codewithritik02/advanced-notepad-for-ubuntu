@@ -2249,30 +2249,34 @@ describe("Phase 14 Task 13 — Import and Export", () => {
     assert.strictEqual(request.candidates[2].selected, false); // invalid remains unselected
   });
 
-  it("verifies ExportBatchModal scope, format selection, and overwrite controls", async () => {
+  it("verifies unified ExportPage uses zero-decryption tree queries, ZIP-only export, and cancellation", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
 
-    const modalCode = await fs.readFile(
-      path.resolve("src/features/importExport/components/ExportBatchModal/ExportBatchModal.tsx"),
+    const pageCode = await fs.readFile(
+      path.resolve("src/features/importExport/components/ExportPage/ExportPage.tsx"),
       "utf-8"
     );
 
     assert.ok(
-      modalCode.includes("include_nested: includeNested"),
-      "ExportBatchModal dynamically configures include_nested scope"
+      pageCode.includes("notesStorage.listTreeItems"),
+      "ExportPage loads lightweight note rows without decrypting bodies"
     );
     assert.ok(
-      modalCode.includes('selectedFormat === "md"') || modalCode.includes('selectedFormat === "json"'),
-      "ExportBatchModal supports markdown, text, and json formats"
+      pageCode.includes('format: "zip"'),
+      "ExportPage exports strictly as ZIP archive"
     );
     assert.ok(
-      modalCode.includes("importExportStorage.exportNotesBatch"),
-      "ExportBatchModal dispatches exportNotesBatch"
+      pageCode.includes("importExportStorage.exportNotesBatch"),
+      "ExportPage dispatches exportNotesBatch"
     );
     assert.ok(
-      modalCode.includes("importExportStorage.cancelOperation"),
-      "ExportBatchModal allows user to cancel in-flight export"
+      pageCode.includes("importExportStorage.cancelOperation"),
+      "ExportPage allows user to cancel in-flight export"
+    );
+    assert.ok(
+      pageCode.includes("MAX_BATCH_FILE_COUNT"),
+      "ExportPage enforces batch export count guard"
     );
   });
 
@@ -2303,26 +2307,30 @@ describe("Phase 14 Task 13 — Import and Export", () => {
     );
   });
 
-  it("verifies single note export modal handles formatting options and safe destination picking", async () => {
+  it("verifies single-note export routes through unified ExportPage with safe destination picking", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
 
-    const modalCode = await fs.readFile(
-      path.resolve("src/features/importExport/components/ExportNoteModal/ExportNoteModal.tsx"),
+    const pageCode = await fs.readFile(
+      path.resolve("src/features/importExport/components/ExportPage/ExportPage.tsx"),
+      "utf-8"
+    );
+    const editorCode = await fs.readFile(
+      path.resolve("src/features/notes/components/Editor/NoteEditor.tsx"),
       "utf-8"
     );
 
     assert.ok(
-      modalCode.includes("importExportStorage.exportSingleNote"),
-      "ExportNoteModal dispatches exportSingleNote"
+      editorCode.includes("onExportNote(loadedNote.id)"),
+      "NoteEditor delegates single-note export to unified ExportPage"
     );
     assert.ok(
-      modalCode.includes("pickExportDestinationFile"),
-      "ExportNoteModal uses native file dialog for destination picking"
+      pageCode.includes("pickExportDestinationFile"),
+      "ExportPage uses native file dialog for destination picking"
     );
     assert.ok(
-      modalCode.includes("sanitizeExportFilename"),
-      "ExportNoteModal sanitizes default destination filename"
+      pageCode.includes("sanitizeExportFilename"),
+      "ExportPage sanitizes default destination filename"
     );
   });
 
@@ -25478,54 +25486,30 @@ describe("Phase 12 - Task 16: Implement Forgotten-Password and Recovery Policy T
   });
 
   describe("Phase 12 Task 20: Integrate Encryption With Import, Export, Search, and Attachments", () => {
-    describe("1. Export Security Disclosures in Modals", () => {
-      it("verifies ExportNoteModal discloses unencrypted export when encryption is enabled", async () => {
+    describe("1. Export Security Disclosures in ExportPage", () => {
+      it("verifies ExportPage discloses unencrypted export and protects hidden notes", async () => {
         const fs = await import("node:fs");
         const content = fs.readFileSync(
-          "src/features/importExport/components/ExportNoteModal/ExportNoteModal.tsx",
+          "src/features/importExport/components/ExportPage/ExportPage.tsx",
           "utf-8"
         );
 
         assert.ok(
           content.includes("cryptoStorage") && content.includes("getEncryptionStatus"),
-          "ExportNoteModal must check encryption status"
+          "ExportPage must check encryption status"
         );
         assert.ok(
-          content.includes("export-security-notice"),
-          "ExportNoteModal must define export-security-notice class"
+          content.includes("export-page-footer-note"),
+          "ExportPage must render footer disclosure note"
         );
         assert.ok(
-          content.includes("Security Notice"),
-          "ExportNoteModal must show Security Notice header"
+          content.includes("Database encryption is active — exported files are unencrypted.") &&
+            content.includes("Exported files are unencrypted."),
+          "ExportPage must inform user that exported files are unencrypted"
         );
         assert.ok(
-          content.includes("Exporting creates unencrypted files"),
-          "ExportNoteModal must inform user that exported files will be unencrypted"
-        );
-      });
-
-      it("verifies ExportBatchModal discloses unencrypted batch export when encryption is enabled", async () => {
-        const fs = await import("node:fs");
-        const content = fs.readFileSync(
-          "src/features/importExport/components/ExportBatchModal/ExportBatchModal.tsx",
-          "utf-8"
-        );
-
-        assert.ok(
-          content.includes("cryptoStorage") && content.includes("getEncryptionStatus"),
-          "ExportBatchModal must check encryption status"
-        );
-        assert.ok(
-          content.includes("export-batch-security-notice"),
-          "ExportBatchModal must define export-batch-security-notice class"
-        );
-        assert.ok(
-          content.includes("Security Notice"),
-          "ExportBatchModal must show Security Notice header"
-        );
-        assert.ok(
-          content.includes("Exporting creates unencrypted files"),
-          "ExportBatchModal must inform user that exported batch files will be unencrypted"
+          content.includes('includeHidden\n        ? resolveExportScopeForBackend(selectedIds, tree)\n        : { type: "selected_notes", note_ids: Array.from(selectedIds) }'),
+          "ExportPage must not upgrade to all_notes when hidden notes are excluded"
         );
       });
     });
@@ -27203,7 +27187,7 @@ describe("Phase 13 Task 24 — Measure Performance and Run Regression Verificati
     assert.ok(appCode.includes("useSearch"), "Mounts search subsystem");
     assert.ok(appCode.includes("useTheme"), "Mounts theme subsystem");
     assert.ok(appCode.includes("storageService"), "Mounts storage persistence service");
-    assert.ok(appCode.includes("ExportBatchModal"), "Mounts batch export modal");
+    assert.ok(appCode.includes("ExportPage"), "Mounts unified export page");
     assert.ok(appCode.includes("RestorePreviewModal"), "Mounts restore modal");
     assert.ok(appCode.includes("EmptyTrashDialog"), "Mounts trash cleanup dialog");
   });
@@ -27801,8 +27785,8 @@ describe("Import / export dialogs never stack", () => {
     const imp = fs.readFileSync("src/features/importExport/components/ImportPreviewModal/ImportPreviewModal.tsx", "utf8");
     assert.match(imp, /const isPreviewVisible = !isSubmitting && !summary;/);
     assert.match(imp, /<Modal\s+isOpen=\{isPreviewVisible\}/);
-    const exp = fs.readFileSync("src/features/importExport/components/ExportBatchModal/ExportBatchModal.tsx", "utf8");
-    assert.match(exp, /isExporting \|\| summary \? \{ display: "none" \}/);
+    const exp = fs.readFileSync("src/features/importExport/components/ExportPage/ExportPage.tsx", "utf8");
+    assert.match(exp, /\{!isExporting && !summary && \(/);
   });
 });
 
@@ -28586,15 +28570,19 @@ describe("Note card icons share one size", () => {
 describe("ZIP export and external-file removal confirmation", () => {
   const read = (p) => fs.readFileSync(p, "utf8");
 
-  it("offers a ZIP export (folder per note + assets) for one note and for Export All", () => {
+  it("offers unified ZIP export (folder per note + assets) across Explorer and Editor", () => {
     assert.match(read("src/services/storage/types.ts"), /"txt" \| "md" \| "json" \| "zip"/);
-    const batch = read("src/features/importExport/components/ExportBatchModal/ExportBatchModal.tsx");
-    assert.match(batch, /useState<ExportFormat>\("zip"\)/, "ZIP is the default for batch export");
-    assert.match(batch, /ZIP with images &amp; files/);
-    const single = read("src/features/importExport/components/ExportNoteModal/ExportNoteModal.tsx");
-    assert.match(single, /getAttachmentCount\(note\.id\)/);
-    assert.match(single, /format: "zip"/);
-    assert.match(single, /type: "single_note"/);
+    const page = read("src/features/importExport/components/ExportPage/ExportPage.tsx");
+    assert.match(page, /format: "zip"/, "ExportPage exports as ZIP");
+    assert.match(page, /preserving folder structure, original/);
+    assert.match(page, /pickExportDestinationFile\(`\$\{defaultStem\}\.zip`, "zip"\)/);
+    assert.match(read("src/features/explorer/components/ExplorerSidebar.tsx"), /btn-export-notes/);
+    const app = read("src/app/App.tsx");
+    assert.match(app, /onOpenExportPage:/);
+    assert.match(app, /onExportAllNotes:/);
+    assert.match(app, /onExportUnfiledNotes:/);
+    assert.match(app, /onExportNotebook:/);
+    assert.match(app, /onExportNote:/);
     const rust = read("src-tauri/src/storage/services/notes_zip.rs");
     assert.match(rust, /\{path\}\/assets\/\{name\}/);
     assert.match(rust, /notepad:\/\/attachment\/\{id\}/);
