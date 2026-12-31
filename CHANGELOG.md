@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.11] - 2026-12-31
+
+### Added
+- Streaming chunked AES-256-GCM (v2) encryption for attachments with full backward compatibility for legacy v1 files.
+- Additive SQLite schema migrations v6–v9 (`external_documents`, stored encrypted-friendly note previews, query-plan indexes, and redundant index cleanup).
+- Virtualized notes list rendering for long lists and bounded LRU editor view-state cache.
+
+### Changed
+- Dedicated read-only WAL SQLite connection split so reads and searches do not block behind writes.
+- Lazy, zeroized in-memory search & backlink cache for encrypted vaults.
+- Moved heavy backup, attachment, search, and backlink IPC commands to async `spawn_blocking` tasks with lock-free attachment encryption/decryption.
+- Modularized oversized Rust backend files (`commands/storage/`, `services/import_export/`, extracted `*_tests.rs`) and frontend hooks (`useBackupAlerts`, `useTagActions`, `useNotebookActions`, `useFindInNote`, `sessionViewCache`, `virtualWindow`).
+
+### Fixed
+- Invalidated encrypted search cache on notebook deletion, added missing lock guards on maintenance/FTS commands, reset `NotesList` DOM `scrollTop` on view changes, added RAII reader reopen guard during restore, and fixed `decrypt_v2_stream` `EINTR` handling.
+- Resolved remaining clippy warnings and updated legacy integration tests for streaming v2 envelopes and v8/v9 indexes.
+
+---
+
 ## [0.1.10] - 2026-12-05
 
 ### Fixed
