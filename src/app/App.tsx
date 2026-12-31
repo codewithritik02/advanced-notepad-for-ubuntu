@@ -1,9 +1,17 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { MainLayout } from "../layouts/MainLayout";
 import { TopBar } from "../components/TopBar/TopBar";
-import { Sidebar, NavItemId } from "../components/Sidebar/Sidebar";
-import { NotesList } from "../features/notes/components/NotesList/NotesList";
+import { NavItemId } from "../components/Sidebar/Sidebar";
 import { NoteListItem, NotesListStatus } from "../features/notes/types";
+import { ExplorerSidebar } from "../features/explorer/components/ExplorerSidebar";
+import { useExplorerTreeData } from "../features/explorer/hooks/useExplorerTreeData";
+import {
+  collectAncestorNotebookIds,
+  sectionBucketKey,
+} from "../features/explorer/utils/explorerCache";
+import type { ExplorerMenuActions } from "../features/explorer/utils/buildContextMenuItems";
+import type { ExplorerSectionId } from "../features/explorer/types";
+import type { TreeNoteItem } from "../services/storage/types";
 import { NoteEditor, clearSessionViewCache } from "../features/notes/components/Editor/NoteEditor";
 import { SettingsModal } from "../features/settings/components/SettingsModal/SettingsModal";
 import { useTheme } from "../hooks/useTheme";
@@ -53,7 +61,6 @@ import {
   searchResultToNoteListItem,
   formatResultCount,
   scopeSearchResults,
-  SearchErrorBoundary,
 } from "../features/search";
 import {
   PermanentDeleteDialog,
@@ -98,6 +105,22 @@ interface NotePageContext {
   notebookId: string | null;
   tagId: string | null;
   includeHidden?: boolean;
+}
+
+function noteToTreeItem(note: Note): TreeNoteItem {
+  return {
+    id: note.id,
+    title: note.title,
+    format: note.format === "md" ? "md" : "txt",
+    notebookId: note.notebook_id ?? null,
+    isFavorite: !!note.is_favorite,
+    isPinned: !!note.is_pinned,
+    isHidden: !!note.is_hidden,
+    isDeleted: !!note.is_deleted,
+    modifiedAt: note.modified_at,
+    deletedAt: note.deleted_at ?? null,
+    attachmentCount: (note as Note & { attachment_count?: number }).attachment_count ?? 0,
+  };
 }
 
 function trashedItemToNote(item: Awaited<ReturnType<typeof storageService.notes.listTrashed>>[number]): Note {
@@ -192,8 +215,6 @@ export function App() {
   const [restorePreviewCandidate, setRestorePreviewCandidate] = useState<string | null>(null);
   const [isRestoringBackup, setIsRestoringBackup] = useState<boolean>(false);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [hasMoreNotes, setHasMoreNotes] = useState(false);
-  const [isLoadingMoreNotes, setIsLoadingMoreNotes] = useState(false);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   // Files opened from outside the notebook ("Open with"); kept apart from the notes list
   const [externalDocs, setExternalDocs] = useState<ExternalDocument[]>([]);
@@ -426,15 +447,9 @@ export function App() {
     isOpen: false,
   });
 
-  const handleOpenCreateTag = useCallback(() => {
-    setCreateTagModal({ isOpen: true });
-  }, []);
-
   // Real SQLite notebooks managed through dedicated feature hook
   const {
     notebooks,
-    status: notebooksStatus,
-    error: notebooksError,
     loadNotebooks,
     createNotebook,
     moveNotebook,
@@ -450,13 +465,22 @@ export function App() {
     selectNotebook,
     selectAllNotes,
     selectUnfiled,
-    selectFavorites,
-    selectTag,
     selectTrash,
     expandedNotebookIds,
     toggleExpand: toggleExpandNotebook,
     expandNotebook,
+    expandMany,
+    expandAll,
+    collapseAll,
   } = useNotebookSelection();
+
+  const explorer = useExplorerTreeData({
+    enabled: isStorageReady && !isAppLocked,
+    includeHidden: display.showHiddenNotes,
+    expandedNotebookIds,
+    notebooks,
+    onExpandNotebooks: expandMany,
+  });
 
   // Create Notebook Modal State (Task 13)
   const [createModalState, setCreateModalState] = useState<CreateNotebookModalState>({
@@ -653,8 +677,6 @@ export function App() {
       if (!isStorageReady || isAppLocked) return;
       const requestId = ++activeLoadRequestIdRef.current;
       setStatus("loading");
-      setIsLoadingMoreNotes(false);
-      setHasMoreNotes(false);
       try {
         const effectiveNav = overrideNavId !== undefined ? overrideNavId : activeNavId;
         const effectiveNotebook =
@@ -678,7 +700,6 @@ export function App() {
 
         setNotes(fetchedNotes);
         notePageContextRef.current = context;
-        setHasMoreNotes(fetchedNotes.length === DEFAULT_PAGE_SIZE);
         void refreshTagsForNoteIds(
           fetchedNotes.map((n) => n.id),
           true
@@ -700,36 +721,6 @@ export function App() {
     },
     [activeNavId, selectedNotebookId, selectedTagId, isStorageReady, isAppLocked, display.showHiddenNotes, refreshTagsForNoteIds]
   );
-
-  const loadMoreNotes = useCallback(async () => {
-    if (isLoadingMoreNotes || !hasMoreNotes || isSearchActive) return;
-    const requestId = activeLoadRequestIdRef.current;
-    const context = notePageContextRef.current;
-    const offset = notes.length;
-    setIsLoadingMoreNotes(true);
-    try {
-      const page = await fetchNotePage(context, offset);
-      if (activeLoadRequestIdRef.current !== requestId) return;
-      setNotes((current) => {
-        const existingIds = new Set(current.map((note) => note.id));
-        return [...current, ...page.filter((note) => !existingIds.has(note.id))];
-      });
-      setHasMoreNotes(page.length === DEFAULT_PAGE_SIZE);
-      void refreshTagsForNoteIds(
-        page.map((note) => note.id),
-        false
-      );
-    } catch (err) {
-      if (activeLoadRequestIdRef.current === requestId) {
-        setErrorMessage(
-          "Unable to load more notes: " +
-            (err instanceof Error ? err.message : String(err))
-        );
-      }
-    } finally {
-      setIsLoadingMoreNotes(false);
-    }
-  }, [hasMoreNotes, isLoadingMoreNotes, isSearchActive, notes.length, refreshTagsForNoteIds]);
 
   useEffect(() => {
     if (isStorageReady && !isAppLocked) {
@@ -850,6 +841,8 @@ export function App() {
       }
 
       setNotes((prev) => [created, ...prev]);
+      explorer.upsertNote(noteToTreeItem(created));
+      explorer.revealNote(created.notebook_id ?? null);
       setNewNoteId(created.id);
       setSelectedNoteId(created.id);
       setStatus("idle");
@@ -864,27 +857,6 @@ export function App() {
       isCreatingRef.current = false;
     }
   }, [activeNavId, selectedNotebookId, searchQuery]);
-
-  // Right-click "New Note" on a notebook: open that notebook, then create the note inside it
-  const handleCreateNoteInNotebook = useCallback(
-    async (notebookId: string) => {
-      if (editorSaveRef.current) {
-        try {
-          await editorSaveRef.current();
-        } catch (saveErr) {
-          logger.error("AutoFlushOnNewNote", saveErr);
-        }
-      }
-      selectNotebook(notebookId, notebooks);
-      setActiveNavId("notebook");
-      if (searchQuery) {
-        clearSearch();
-      }
-      await loadNotes("notebook", notebookId, null);
-      await handleNewNoteAction(notebookId);
-    },
-    [notebooks, searchQuery, selectNotebook, clearSearch, loadNotes, handleNewNoteAction]
-  );
 
   // Persistent note update
   const handleSaveNote = useCallback(
@@ -928,6 +900,7 @@ export function App() {
       inFlightMutationsRef.current.add(noteId);
       try {
         const restoredNote = await storageService.notes.restoreNote(noteId);
+        explorer.upsertNote(noteToTreeItem(restoredNote));
         if (selectedNoteId === noteId) {
           setSelectedNoteId(null);
         }
@@ -978,6 +951,7 @@ export function App() {
         }
 
         const result = await storageService.notes.permanentlyDelete(noteId);
+        explorer.removeNote(noteId);
         if (selectedNoteId === noteId) {
           setSelectedNoteId(null);
         }
@@ -1018,6 +992,7 @@ export function App() {
     inFlightMutationsRef.current.add("__empty_trash__");
     try {
       const result = await storageService.notes.emptyTrash();
+      explorer.invalidateBucket(sectionBucketKey("trash"));
 
       if (activeNavId === "trash") {
         setSelectedNoteId(null);
@@ -1142,7 +1117,8 @@ export function App() {
 
       try {
         // 3. Move the note to Trash via the soft-delete service
-        await storageService.notes.softDelete(targetId);
+        const deletedNote = await storageService.notes.softDelete(targetId);
+        explorer.upsertNote(noteToTreeItem(deletedNote));
 
         // 4. Remove it from the active note list
         setNotes((prev) => prev.filter((n) => n.id !== targetId));
@@ -1268,6 +1244,18 @@ export function App() {
     onLockApp: () => {
       if (isEncryptionEnabled && !isAppLocked) {
         handleLockApp();
+      }
+    },
+    onRevealInExplorer: () => {
+      if (selectedNoteId && !isExternalId(selectedNoteId)) {
+        const active = notes.find((n) => n.id === selectedNoteId);
+        if (active) {
+          explorer.revealNote(active.notebook_id ?? null);
+        } else {
+          void storageService.notes.get(selectedNoteId).then((n) => {
+            if (n) explorer.revealNote(n.notebook_id ?? null);
+          });
+        }
       }
     },
   });
@@ -1906,6 +1894,12 @@ export function App() {
       try {
         await editorSaveRef.current?.();
         await storageService.notes.moveToNotebook(noteId, targetNotebookId);
+        const updated = await storageService.notes.get(noteId);
+        if (updated) {
+          explorer.upsertNote(noteToTreeItem(updated));
+        } else {
+          explorer.invalidateAll();
+        }
         await loadNotes();
         await loadNotebooks();
         await refreshNoteCounts();
@@ -1914,38 +1908,6 @@ export function App() {
       }
     },
     [loadNotes, loadNotebooks, refreshNoteCounts]
-  );
-
-  const handleToggleNoteFavorite = useCallback(
-    async (noteId: string) => {
-      if (inFlightMutationsRef.current.has(noteId)) return;
-      inFlightMutationsRef.current.add(noteId);
-      const note = notes.find((n) => n.id === noteId);
-      if (!note) {
-        inFlightMutationsRef.current.delete(noteId);
-        return;
-      }
-      const nextFavorite = !note.is_favorite;
-      // Optimistic state update
-      setNotes((prev) =>
-        prev.map((n) => (n.id === noteId ? { ...n, is_favorite: nextFavorite } : n))
-      );
-      try {
-        const updated = await storageService.notes.setFavorite(noteId, nextFavorite);
-        setNotes((prev) =>
-          prev.map((n) => (n.id === noteId ? updated : n))
-        );
-        refreshNoteCounts();
-      } catch {
-        // Rollback on failure
-        setNotes((prev) =>
-          prev.map((n) => (n.id === noteId ? { ...n, is_favorite: note.is_favorite } : n))
-        );
-      } finally {
-        inFlightMutationsRef.current.delete(noteId);
-      }
-    },
-    [notes, refreshNoteCounts]
   );
 
   // Filter notes based on active sidebar navigation section
@@ -2183,11 +2145,6 @@ export function App() {
     return null;
   }, [filteredNotes, notes, selectedNoteId, scopedSearchResults]);
 
-  const selectedNotebook = useMemo(() => {
-    if (!selectedNotebookId) return null;
-    return notebooks.find((nb) => nb.id === selectedNotebookId) ?? null;
-  }, [notebooks, selectedNotebookId]);
-
   const selectedNoteNotebookName = useMemo(() => {
     if (!selectedNote || !selectedNote.notebook_id) return "Unfiled";
     const nb = notebooks.find((n) => n.id === selectedNote.notebook_id);
@@ -2198,116 +2155,197 @@ export function App() {
     return computeNotebookPath(selectedNote?.notebook_id, notebooks);
   }, [selectedNote?.notebook_id, notebooks]);
 
-  const handleSelectTag = useCallback(
-    async (tagId: string) => {
+  const editorNotebookBreadcrumb = useMemo(() => {
+    const nbId = selectedNote?.notebook_id ?? null;
+    if (!nbId) return [];
+    const ids = collectAncestorNotebookIds(nbId, notebooks);
+    return ids
+      .map((id) => {
+        const nb = notebooks.find((n) => n.id === id);
+        return nb ? { id: nb.id, name: nb.name } : null;
+      })
+      .filter((item): item is { id: string; name: string } => item !== null);
+  }, [selectedNote?.notebook_id, notebooks]);
+
+  const handleExplorerSelectNote = useCallback(
+    async (noteId: string, isTrash: boolean) => {
       if (editorSaveRef.current) {
-        await editorSaveRef.current();
+        try {
+          await editorSaveRef.current();
+        } catch (err) {
+          logger.error("AutoFlushOnSelectNote", err);
+        }
       }
-      selectTag(tagId);
-      setActiveNavId("tags");
-      await loadNotes("tags", null, tagId);
+      setActiveNavId(isTrash ? "trash" : "all-notes");
+      if (isTrash) selectTrash();
+      setSelectedNoteId(noteId);
     },
-    [selectTag, loadNotes]
+    [selectTrash],
   );
 
-  const getSectionTitle = () => {
-    if (searchQuery.trim()) {
-      if (activeNavId === "favorites") {
-        return `Favorites — Search: "${searchQuery}"`;
-      }
-      if (activeNavId === "tags" && selectedTagId) {
-        const t = tags.find((item) => item.id === selectedTagId);
-        return t ? `#${t.name} — Search: "${searchQuery}"` : `Tags — Search: "${searchQuery}"`;
-      }
-      if (activeNavId === "notebook" && selectedNotebook) {
-        return `${selectedNotebook.name} — Search: "${searchQuery}"`;
-      }
-      return `Search: "${searchQuery}"`;
-    }
-    switch (activeNavId) {
-      case "favorites":
-        return "Favorites";
-      case "unfiled":
-        return "Unfiled Notes";
-      case "tags": {
-        if (selectedTagId) {
-          const t = tags.find((item) => item.id === selectedTagId);
-          return t ? `#${t.name}` : "Tagged Notes";
+  const handleExplorerRenameCommit = useCallback(
+    async (kind: "note" | "notebook", id: string, nextName: string) => {
+      try {
+        if (kind === "notebook") {
+          const nb = notebooks.find((n) => n.id === id);
+          if (nb) await handleRenameNotebook(nb.id, nextName);
+        } else {
+          const updated = await storageService.notes.update(id, { title: nextName });
+          explorer.upsertNote(noteToTreeItem(updated));
+          setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
+          if (selectedNoteId === id) setNoteRefreshKey((k) => k + 1);
         }
-        return tags.length > 0 ? `Tags (${tags.length})` : "Tags";
+      } catch (err) {
+        logger.error("ExplorerInlineRenameFailed", err, { kind, id });
       }
-      case "trash":
-        return "Trash";
-      case "notebook":
-        return selectedNotebook ? selectedNotebook.name : "Notebook";
-      case "all-notes":
-      default:
-        return "All Notes";
-    }
-  };
+    },
+    [notebooks, handleRenameNotebook, explorer, selectedNoteId],
+  );
 
-  // Ancestor chain (root first) of the open notebook, for the clickable breadcrumb
-  const notebookBreadcrumb: Array<{ id: string; name: string }> = [];
-  if (activeNavId === "notebook" && selectedNotebook && !searchQuery.trim()) {
-    const seen = new Set<string>();
-    let cur: Notebook | undefined = selectedNotebook;
-    while (cur && !seen.has(cur.id)) {
-      seen.add(cur.id);
-      notebookBreadcrumb.unshift({ id: cur.id, name: cur.name });
-      const parentId: string | null = cur.parent_id;
-      cur = parentId ? notebooks.find((n) => n.id === parentId) : undefined;
-    }
-  }
+  const handleExplorerDuplicateNote = useCallback(
+    async (note: TreeNoteItem) => {
+      try {
+        await editorSaveRef.current?.();
+        const dup = await storageService.notes.duplicate(note.id);
+        explorer.upsertNote(noteToTreeItem(dup));
+        explorer.revealNote(dup.notebook_id ?? null);
+        setNotes((prev) => [dup, ...prev]);
+        setNewNoteId(dup.id);
+        setSelectedNoteId(dup.id);
+        await refreshNoteCounts();
+      } catch (err) {
+        logger.error("DuplicateNoteFailed", err, { noteId: note.id });
+      }
+    },
+    [explorer, refreshNoteCounts],
+  );
 
-  const handleRetry = () => {
-    if (!isStorageReady) {
-      initStorage();
-    } else {
-      loadNotes();
-      loadTags();
-      refreshNoteCounts();
+  const handleExplorerCopyInternalLink = useCallback(async (note: TreeNoteItem) => {
+    const safeLabel = (note.title.trim() || "Untitled Note").replace(/\]/g, "\\]");
+    const token = `[${safeLabel}](notepad://note/${note.id})`;
+    try {
+      await navigator.clipboard.writeText(token);
+      setRestoreFeedback({ type: "success", message: "Copied internal note link." });
+    } catch {
+      setRestoreFeedback({ type: "info", message: token });
     }
-  };
+  }, []);
 
-  const getEmptyStateContent = () => {
-    if (activeNavId === "notebook") {
-      return {
-        title: "No notes in this notebook.",
-        description: "Create a new note to get started.",
-      };
-    }
-    if (activeNavId === "unfiled") {
-      return {
-        title: "No unfiled notes",
-        description: "All your notes are organized into notebooks.",
-      };
-    }
-    if (activeNavId === "favorites") {
-      return {
-        title: "Favorites",
-        description: "You haven't favorited any notes yet. Select a note and mark it as favorite.",
-      };
-    }
-    if (activeNavId === "tags") {
-      const tagName = selectedTagId ? tags.find((t) => t.id === selectedTagId)?.name : null;
-      return {
-        title: tagName ? `#${tagName}` : "No tagged notes",
-        description: "No notes use this tag yet.",
-      };
-    }
-    if (activeNavId === "trash") {
-      return {
-        title: "Trash is empty",
-        description: "Deleted notes will appear here.",
-      };
-    }
-    return {
-      title: "No notes yet",
-      description: "Create your first note to get started.",
-    };
-  };
+  const handleExplorerToggleFavorite = useCallback(
+    async (note: TreeNoteItem) => {
+      try {
+        const updated = await storageService.notes.setFavorite(note.id, !note.isFavorite);
+        explorer.upsertNote(noteToTreeItem(updated));
+        setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+        refreshNoteCounts();
+      } catch (err) {
+        logger.error("ExplorerToggleFavoriteFailed", err, { noteId: note.id });
+      }
+    },
+    [explorer, refreshNoteCounts],
+  );
 
-  const emptyState = getEmptyStateContent();
+  const handleExplorerTogglePin = useCallback(
+    async (note: TreeNoteItem) => {
+      try {
+        const updated = await storageService.notes.setPinned(note.id, !note.isPinned);
+        explorer.upsertNote(noteToTreeItem(updated));
+        setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+        if (selectedNoteId === updated.id) setNoteRefreshKey((k) => k + 1);
+      } catch (err) {
+        logger.error("ExplorerTogglePinFailed", err, { noteId: note.id });
+      }
+    },
+    [explorer, selectedNoteId],
+  );
+
+  const handleExplorerToggleHidden = useCallback(
+    async (note: TreeNoteItem) => {
+      try {
+        const updated = await storageService.notes.setHidden(note.id, !note.isHidden);
+        explorer.upsertNote(noteToTreeItem(updated));
+        if (updated.is_hidden && !display.showHiddenNotes) {
+          setNotes((prev) => prev.filter((n) => n.id !== updated.id));
+          recents.remove(updated.id);
+          if (selectedNoteId === updated.id) setSelectedNoteId(null);
+        } else {
+          setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+        }
+        refreshNoteCounts();
+      } catch (err) {
+        logger.error("ExplorerToggleHiddenFailed", err, { noteId: note.id });
+      }
+    },
+    [explorer, display.showHiddenNotes, recents, selectedNoteId, refreshNoteCounts],
+  );
+
+  const explorerMenuActions = useMemo<ExplorerMenuActions>(
+    () => ({
+      onNewNote: (nbId) => {
+        void handleNewNoteAction(nbId ?? undefined);
+      },
+      onNewNotebook: (parentId) => handleOpenCreateNotebook(parentId),
+      onImportNotes: () => void handleOpenImport(),
+      onExportAllNotes: () => setExportBatchState({ isOpen: true, scope: { type: "all_notes" } }),
+      onExportUnfiledNotes: () => setExportBatchState({ isOpen: true, scope: { type: "unfiled" } }),
+      onExportNotebook: handleOpenExportNotebook,
+      onExportNote: (noteId) =>
+        setExportBatchState({ isOpen: true, scope: { type: "single_note", note_id: noteId } }),
+      onExpandAllNotebooks: () => expandAll(notebooks.map((n) => n.id)),
+      onCollapseAllNotebooks: collapseAll,
+      onToggleSection: explorer.toggleSection,
+      onRefreshBucket: (sectionId: ExplorerSectionId) => {
+        if (sectionId === "all-notes" || sectionId === "unfiled" || sectionId === "favorites" || sectionId === "trash") {
+          explorer.invalidateBucket(sectionBucketKey(sectionId));
+        }
+      },
+      onNewTag: () => setCreateTagModal({ isOpen: true }),
+      onManageTags: () => setIsManageTagsOpen(true),
+      onRenameTag: setRenamingTag,
+      onDeleteTag: setDeletingTag,
+      onEmptyTrash: handleOpenEmptyTrash,
+      onMoveNotebook: setMovingNotebook,
+      onRenameNotebook: setRenamingNotebook,
+      onDeleteNotebook: setDeletingNotebook,
+      onOpenNote: (noteId, isTrash) => void handleExplorerSelectNote(noteId, isTrash),
+      onRenameNote: () => {
+        // Handled inline inside ExplorerSidebar
+      },
+      onMoveNote: (note) => {
+        void storageService.notes.get(note.id).then((full) => {
+          if (full) setMovingNote(full);
+        });
+      },
+      onToggleFavorite: (note) => void handleExplorerToggleFavorite(note),
+      onTogglePin: (note) => void handleExplorerTogglePin(note),
+      onToggleHidden: (note) => void handleExplorerToggleHidden(note),
+      onDuplicateNote: (note) => void handleExplorerDuplicateNote(note),
+      onCopyInternalLink: (note) => void handleExplorerCopyInternalLink(note),
+      onTrashNote: (note) => requestDeleteNote(note.id),
+      onRestoreNote: (note) => requestRestoreNote(note.id),
+      onPermanentlyDeleteNote: (note) => handlePermanentlyDeleteNote(note.id),
+    }),
+    [
+      handleNewNoteAction,
+      handleOpenCreateNotebook,
+      handleOpenImport,
+      handleOpenExportNotebook,
+      expandAll,
+      collapseAll,
+      notebooks,
+      explorer,
+      handleOpenEmptyTrash,
+      handleExplorerSelectNote,
+      handleExplorerToggleFavorite,
+      handleExplorerTogglePin,
+      handleExplorerToggleHidden,
+      handleExplorerDuplicateNote,
+      handleExplorerCopyInternalLink,
+      requestDeleteNote,
+      requestRestoreNote,
+      handlePermanentlyDeleteNote,
+    ],
+  );
 
   const handleUnlockSuccess = useCallback(async () => {
     setIsAppLocked(false);
@@ -2379,7 +2417,17 @@ export function App() {
           />
         }
         sidebar={
-          <Sidebar
+          <ExplorerSidebar
+            notebooks={notebooks}
+            tags={tags}
+            expandedSections={explorer.expandedSections}
+            expandedNotebookIds={expandedNotebookIds}
+            expandedTagIds={explorer.expandedTagIds}
+            cache={explorer.cache}
+            sort={explorer.sort}
+            noteCounts={noteCounts}
+            tagCounts={tagCounts}
+            selectedNoteId={selectedNoteId}
             externalDocuments={externalDocs}
             selectedExternalId={selectedExternalId}
             onSelectExternal={handleSelectExternal}
@@ -2388,186 +2436,29 @@ export function App() {
               const doc = externalDocs.find((d) => d.id === id);
               setNoteActionConfirm({ action: "removeExternal", id, title: doc?.fileName ?? "" });
             }}
-            activeNavId={activeNavId}
-            onSelectNav={async (navId) => {
-              if (editorSaveRef.current) {
-                await editorSaveRef.current();
-              }
-              setActiveNavId(navId);
-              if (navId !== "favorites" && navId !== "all-notes") {
-                if (searchQuery) {
-                  clearSearch();
-                }
-              }
-              if (navId === "all-notes") {
-                selectAllNotes();
-                await loadNotes("all-notes", null, null);
-              } else if (navId === "unfiled") {
-                selectUnfiled();
-                await loadNotes("unfiled", null, null);
-              } else if (navId === "favorites") {
-                selectFavorites();
-                await loadNotes("favorites", null, null);
-              } else if (navId === "tags") {
-                if (tags.length > 0) {
-                  selectTag(tags[0].id);
-                  await loadNotes("tags", null, tags[0].id);
-                } else {
-                  await loadNotes("tags", null, null);
-                }
-              } else if (navId === "trash") {
-                selectTrash();
-                await loadNotes("trash", null, null);
-              }
-            }}
-            onNewNoteClick={handleNewNoteAction}
-            notebooks={notebooks}
-            notebooksStatus={notebooksStatus}
-            notebooksError={notebooksError}
-            selectedNotebookId={selectedNotebookId}
-            expandedNotebookIds={expandedNotebookIds}
-            onToggleExpandNotebook={toggleExpandNotebook}
-            onSelectNotebook={async (nbId) => {
-              if (editorSaveRef.current) {
-                await editorSaveRef.current();
-              }
-              selectNotebook(nbId, notebooks);
-              setActiveNavId("notebook");
-              if (searchQuery) {
-                clearSearch();
-              }
-              await loadNotes("notebook", nbId, null);
-            }}
-            onRetryNotebooks={loadNotebooks}
-            onCreateNotebook={handleOpenCreateNotebook}
-            onRenameNotebook={setRenamingNotebook}
-            onDeleteNotebook={setDeletingNotebook}
-            onExportNotebook={handleOpenExportNotebook}
-            onCreateNoteInNotebook={handleCreateNoteInNotebook}
-            onMoveNotebook={setMovingNotebook}
-            onImportNotes={handleOpenImport}
+            isSearchActive={isSearchActive}
+            searchQuery={searchQuery}
+            searchResults={displayedNoteListItems}
+            searchStatus={displayedStatus}
+            searchResultCountLabel={formatResultCount(scopedSearchResults.length)}
+            searchErrorMessage={
+              searchState.status === "error" ? searchState.message : errorMessage
+            }
+            onClearSearch={clearSearch}
+            onRetrySearch={() => searchNow()}
+            onSelectSearchResult={(noteId) => void handleExplorerSelectNote(noteId, false)}
+            onToggleSort={explorer.toggleSort}
+            onToggleSection={explorer.toggleSection}
+            onToggleNotebook={toggleExpandNotebook}
+            onAutoExpandNotebook={expandNotebook}
+            onToggleTag={explorer.toggleTagExpanded}
+            onSelectNote={(noteId, isTrash) => void handleExplorerSelectNote(noteId, isTrash)}
+            onLoadMore={explorer.loadMore}
+            onRetryBucket={(key) => explorer.ensureBucketLoaded(key, true)}
+            onCommitRename={(kind, id, nextName) => void handleExplorerRenameCommit(kind, id, nextName)}
             onDropNote={handleMoveNote}
-            noteCounts={noteCounts}
-            tags={tags}
-            selectedTagId={selectedTagId}
-            onSelectTag={handleSelectTag}
-            onCreateTag={handleOpenCreateTag}
-            onRenameTag={setRenamingTag}
-            onDeleteTag={setDeletingTag}
-            tagCounts={tagCounts}
-            onManageTags={() => setIsManageTagsOpen(true)}
+            menuActions={explorerMenuActions}
           />
-        }
-        notesList={
-          <SearchErrorBoundary
-            onReset={() => {
-              clearSearch();
-            }}
-          >
-            <NotesList
-              title={getSectionTitle()}
-              breadcrumb={notebookBreadcrumb.length > 1 ? notebookBreadcrumb : undefined}
-              onBreadcrumbSelect={(nbId) => {
-                void (async () => {
-                  await editorSaveRef.current?.();
-                  selectNotebook(nbId, notebooks);
-                  setActiveNavId("notebook");
-                  await loadNotes("notebook", nbId, null);
-                })();
-              }}
-              notes={displayedNoteListItems}
-              selectedNoteId={selectedNoteId}
-              onSelectNote={handleKeyboardSelectNote}
-
-              status={displayedStatus}
-              errorTitle={
-                isSearchActive
-                  ? "Search failed"
-                  : activeNavId === "trash"
-                  ? "Failed to load trash"
-                  : undefined
-              }
-              errorMessage={
-                isSearchActive && searchState.status === "error"
-                  ? searchState.message
-                  : errorMessage
-              }
-              emptyTitle={
-                isSearchActive
-                  ? (activeNavId === "favorites"
-                      ? "No favorite notes found"
-                      : activeNavId === "tags"
-                      ? "No tagged notes found"
-                      : activeNavId === "notebook"
-                      ? "No notes found in this notebook"
-                      : "No notes found")
-                  : activeNavId === "trash"
-                  ? "Trash is empty."
-                  : emptyState.title
-              }
-              emptyDescription={
-                isSearchActive
-                  ? (activeNavId === "favorites"
-                      ? `No favorite notes match "${searchQuery}".`
-                      : activeNavId === "tags" && selectedTagId
-                      ? `No notes tagged #${tags.find((t) => t.id === selectedTagId)?.name ?? "selected tag"} match "${searchQuery}".`
-                      : activeNavId === "notebook" && selectedNotebook
-                      ? `No notes in "${selectedNotebook.name}" match "${searchQuery}".`
-                      : `No notes match "${searchQuery}".`)
-                  : activeNavId === "trash"
-                  ? "Deleted notes will appear here."
-                  : emptyState.description
-              }
-              mode={isSearchActive ? "search" : "normal"}
-              isTrash={activeNavId === "trash"}
-              searchQuery={searchQuery}
-              resultCountLabel={
-                isSearchActive
-                  ? formatResultCount(scopedSearchResults.length)
-                  : String(
-                      activeNavId === "tags" && selectedTagId
-                        ? tagCounts[selectedTagId] ?? displayedNoteListItems.length
-                        : activeNavId === "notebook" && selectedNotebookId
-                        ? noteCounts[selectedNotebookId] ?? displayedNoteListItems.length
-                        : noteCounts[activeNavId] ?? displayedNoteListItems.length
-                    )
-              }
-              listKey={`${activeNavId}:${selectedNotebookId ?? ""}:${selectedTagId ?? ""}`}
-              hasMore={!isSearchActive && hasMoreNotes}
-              isLoadingMore={isLoadingMoreNotes}
-              onLoadMore={loadMoreNotes}
-              onRetry={isSearchActive ? () => searchNow() : handleRetry}
-              onNewNote={isSearchActive || activeNavId === "trash" ? undefined : handleNewNoteAction}
-              onToggleFavorite={handleToggleNoteFavorite}
-              onDeleteNote={activeNavId === "trash" ? undefined : requestDeleteNote}
-              onRestoreNote={requestRestoreNote}
-              onPermanentlyDeleteNote={handlePermanentlyDeleteNote}
-              onEmptyTrash={handleOpenEmptyTrash}
-              onExport={
-                activeNavId === "notebook" && selectedNotebookId
-                  ? () => {
-                      const nb = notebooks.find((n) => n.id === selectedNotebookId);
-                      if (nb) handleOpenExportNotebook(nb);
-                    }
-                  : activeNavId === "all-notes"
-                  ? () => {
-                      setExportBatchState({
-                        isOpen: true,
-                        scope: { type: "all_notes" },
-                      });
-                    }
-                  : undefined
-              }
-              exportLabel={
-                activeNavId === "notebook"
-                  ? "Export Notebook"
-                  : activeNavId === "all-notes"
-                  ? "Export All"
-                  : undefined
-              }
-              onImport={handleOpenImport}
-            />
-          </SearchErrorBoundary>
         }
         editor={
           <NoteEditor
@@ -2592,6 +2483,10 @@ export function App() {
             onPermanentlyDeleteNote={handlePermanentlyDeleteNote}
             notebookName={selectedNoteNotebookName}
             notebookPath={selectedNoteNotebookPath}
+            notebookBreadcrumb={editorNotebookBreadcrumb}
+            onBreadcrumbSelect={(nbId) => {
+              explorer.revealNote(nbId);
+            }}
             onMoveNote={setMovingNote}
             noteTags={noteTags}
             availableTags={tags}
@@ -2609,6 +2504,7 @@ export function App() {
             onCreateTag={createTag}
             onNoteUpdated={(updated) => {
               if (isExternalId(updated.id)) return;
+              explorer.upsertNote(noteToTreeItem(updated));
               setNotes((prev) => {
                 const exists = prev.some((n) => n.id === updated.id);
                 if (exists) {
@@ -2618,6 +2514,7 @@ export function App() {
               });
             }}
             onHiddenChanged={(updated) => {
+              explorer.upsertNote(noteToTreeItem(updated));
               if (updated.is_hidden && !display.showHiddenNotes) {
                 setNotes((prev) => prev.filter((note) => note.id !== updated.id));
                 recents.remove(updated.id);

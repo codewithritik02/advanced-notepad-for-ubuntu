@@ -19,6 +19,9 @@ export interface UseNotebookSelectionReturn {
   expandedNotebookIds: Set<string>;
   toggleExpand: (notebookId: string) => void;
   expandNotebook: (notebookId: string) => void;
+  expandMany: (notebookIds: string[]) => void;
+  expandAll: (allNotebookIds: string[]) => void;
+  collapseAll: () => void;
   collapseNotebook: (notebookId: string) => void;
   isExpanded: (notebookId: string) => boolean;
 }
@@ -132,6 +135,29 @@ export function useNotebookSelection(
     });
   }, []);
 
+  const expandMany = useCallback((notebookIds: string[]) => {
+    if (notebookIds.length === 0) return;
+    setExpandedNotebookIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of notebookIds) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const expandAll = useCallback((allNotebookIds: string[]) => {
+    setExpandedNotebookIds(new Set(allNotebookIds));
+  }, []);
+
+  const collapseAll = useCallback(() => {
+    setExpandedNotebookIds((prev) => (prev.size === 0 ? prev : new Set()));
+  }, []);
+
   const collapseNotebook = useCallback((notebookId: string) => {
     setExpandedNotebookIds((prev) => {
       if (!prev.has(notebookId)) return prev;
@@ -162,6 +188,9 @@ export function useNotebookSelection(
     expandedNotebookIds,
     toggleExpand,
     expandNotebook,
+    expandMany,
+    expandAll,
+    collapseAll,
     collapseNotebook,
     isExpanded,
   };

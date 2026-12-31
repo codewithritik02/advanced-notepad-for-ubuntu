@@ -1,0 +1,84 @@
+/* VS Code–style Explorer Sidebar wrapper */
+
+.explorer-sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  background-color: var(--color-bg-sidebar);
+  color: var(--color-text-primary);
+  user-select: none;
+  overflow: hidden;
+}
+
+.explorer-sidebar.is-compact .sidebar-brand-name,
+.explorer-sidebar.is-compact .btn-new-note span,
+.explorer-sidebar.is-compact .btn-import-notes {
+  display: none;
+}
+
+.explorer-sidebar.is-compact .sidebar-header {
+  justify-content: center;
+  padding: 0;
+}
+
+.explorer-sidebar.is-compact .sidebar-actions {
+  padding: var(--spacing-sm);
+}
+
+.explorer-external-section {
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding-bottom: var(--spacing-xs);
+}
+
+.explorer-utility-bar {
+  height: 26px;
+  min-height: 26px;
+  padding: 0 var(--spacing-sm) 0 var(--spacing-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--color-border-subtle);
+  flex-shrink: 0;
+}
+
+.explorer-utility-title {
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.explorer-utility-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.explorer-utility-btn {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.explorer-utility-btn:hover {
+  background-color: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.explorer-utility-btn.is-active {
+  background-color: var(--color-accent-subtle);
+  color: var(--color-accent-default);
+}

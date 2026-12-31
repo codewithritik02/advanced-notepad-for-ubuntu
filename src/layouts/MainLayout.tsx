@@ -233,14 +233,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
           </aside>
         </SidebarStateContext.Provider>
 
-        <section className="app-pane app-notes-list-pane" aria-label="Notes list">
-          {notesList ?? (
-            <>
-              <div className="pane-header">Notes</div>
-              <div className="pane-content">Notes List Pane</div>
-            </>
-          )}
-        </section>
+        {notesList && (
+          <section className="app-pane app-notes-list-pane" aria-label="Notes list">
+            {notesList}
+          </section>
+        )}
 
         <main className="app-pane app-editor-pane" aria-label="Note editor">
           {editor ?? (

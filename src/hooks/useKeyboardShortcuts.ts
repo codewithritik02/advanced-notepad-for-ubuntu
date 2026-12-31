@@ -14,6 +14,7 @@ export interface KeyboardShortcutHandlers {
   onZoomIn?: () => void;
   onZoomOut?: () => void;
   onZoomReset?: () => void;
+  onRevealInExplorer?: () => void;
 }
 
 /**
@@ -36,6 +37,7 @@ export function useKeyboardShortcuts({
   onZoomIn,
   onZoomOut,
   onZoomReset,
+  onRevealInExplorer,
 }: KeyboardShortcutHandlers): void {
   useEffect(() => {
     if (!enabled) {
@@ -130,6 +132,13 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      // Ctrl/Cmd + Shift + E — Reveal Active Note in Explorer
+      if (isModifier && event.shiftKey && !event.altKey && key === "e") {
+        event.preventDefault();
+        onRevealInExplorer?.();
+        return;
+      }
+
       // Ctrl/Cmd + K or Ctrl/Cmd + F — Focus Search (Phase 6, Task 22)
       if (isModifier && (key === "k" || key === "f")) {
         event.preventDefault();
@@ -182,6 +191,7 @@ export function useKeyboardShortcuts({
     onNavigateBack,
     onNavigateForward,
     onLockApp,
+    onRevealInExplorer,
   ]);
 }
 
