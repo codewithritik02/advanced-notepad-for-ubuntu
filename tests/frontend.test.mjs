@@ -27547,7 +27547,7 @@ describe("Phase 13 Task 9: Note Lists, Pagination, and Rendering Optimizations",
       "effectiveCount must guarantee that selectedNoteId is always rendered within the visible slice"
     );
     assert.ok(
-      notesListContent.includes("const visibleNotes = React.useMemo(() => {"),
+      notesListContent.includes("visibleNotes: notes.slice(0, effectiveCount)"),
       "visibleNotes slice must be derived from effectiveCount"
     );
     assert.ok(

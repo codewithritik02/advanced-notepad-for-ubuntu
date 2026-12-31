@@ -105,12 +105,31 @@ export const NotesList = React.memo<NotesListProps>(({
   const isTrashMode = isTrash || mode === "trash";
 
   const PAGE_SIZE = 50;
+  const VIRTUALIZE_THRESHOLD = 100;
+  const ESTIMATED_ROW_HEIGHT = 128;
+  const OVERSCAN = 6;
   const [renderedCount, setRenderedCount] = React.useState(PAGE_SIZE);
+  const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = React.useState(0);
+  const [viewportHeight, setViewportHeight] = React.useState(600);
 
-  // Reset rendered limit when notes collection, search query, or mode changes (Task 9)
+  // Reset rendered limit and scroll position when collection, query, or mode changes (Task 9)
   React.useEffect(() => {
     setRenderedCount(PAGE_SIZE);
+    setScrollTop(0);
   }, [listKey, searchQuery, mode]);
+
+  React.useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    setViewportHeight(el.clientHeight || 600);
+    const observer = new ResizeObserver((entries) => {
+      const nextHeight = entries[0]?.contentRect.height;
+      if (nextHeight && nextHeight > 0) setViewportHeight(nextHeight);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // Ensure active/selected note is always rendered and visible (Task 9 selection stability)
   const effectiveCount = React.useMemo(() => {
@@ -119,13 +138,55 @@ export const NotesList = React.memo<NotesListProps>(({
     return idx >= 0 ? Math.max(renderedCount, idx + 1) : renderedCount;
   }, [renderedCount, selectedNoteId, notes]);
 
-  const visibleNotes = React.useMemo(() => {
-    return notes.slice(0, effectiveCount);
-  }, [notes, effectiveCount]);
+  const shouldVirtualize = effectiveCount > VIRTUALIZE_THRESHOLD;
+
+  // Keep keyboard-selected note inside the virtual window when navigating long lists.
+  React.useEffect(() => {
+    if (!shouldVirtualize || !selectedNoteId || !scrollContainerRef.current) return;
+    const idx = notes.findIndex((n) => n.id === selectedNoteId);
+    if (idx < 0 || idx >= effectiveCount) return;
+    const top = idx * ESTIMATED_ROW_HEIGHT;
+    const bottom = top + ESTIMATED_ROW_HEIGHT;
+    const el = scrollContainerRef.current;
+    if (top < el.scrollTop) {
+      el.scrollTop = top;
+      setScrollTop(top);
+    } else if (bottom > el.scrollTop + el.clientHeight) {
+      const next = Math.max(0, bottom - el.clientHeight);
+      el.scrollTop = next;
+      setScrollTop(next);
+    }
+  }, [shouldVirtualize, selectedNoteId, notes, effectiveCount]);
+
+  const { visibleNotes, startIndex, topSpacerPx, bottomSpacerPx } = React.useMemo(() => {
+    if (!shouldVirtualize) {
+      return {
+        visibleNotes: notes.slice(0, effectiveCount),
+        startIndex: 0,
+        topSpacerPx: 0,
+        bottomSpacerPx: 0,
+      };
+    }
+    const rawStart = Math.max(0, Math.floor(scrollTop / ESTIMATED_ROW_HEIGHT) - OVERSCAN);
+    const visibleSlots = Math.ceil(viewportHeight / ESTIMATED_ROW_HEIGHT) + OVERSCAN * 2;
+    const rawEnd = Math.min(effectiveCount, rawStart + visibleSlots);
+    return {
+      visibleNotes: notes.slice(rawStart, rawEnd),
+      startIndex: rawStart,
+      topSpacerPx: rawStart * ESTIMATED_ROW_HEIGHT,
+      bottomSpacerPx: Math.max(0, (effectiveCount - rawEnd) * ESTIMATED_ROW_HEIGHT),
+    };
+  }, [shouldVirtualize, notes, effectiveCount, scrollTop, viewportHeight]);
 
   const handleScroll = React.useCallback(
     (e: React.UIEvent<HTMLDivElement>) => {
       const target = e.currentTarget;
+      if (effectiveCount > VIRTUALIZE_THRESHOLD) {
+        setScrollTop(target.scrollTop);
+        if (target.clientHeight > 0 && target.clientHeight !== viewportHeight) {
+          setViewportHeight(target.clientHeight);
+        }
+      }
       if (target.scrollTop + target.clientHeight >= target.scrollHeight - 250) {
         if (effectiveCount < notes.length) {
           setRenderedCount((prev) => Math.min(prev + PAGE_SIZE, notes.length));
@@ -134,7 +195,7 @@ export const NotesList = React.memo<NotesListProps>(({
         }
       }
     },
-    [effectiveCount, notes.length, hasMore, isLoadingMore, onLoadMore]
+    [effectiveCount, notes.length, hasMore, isLoadingMore, onLoadMore, viewportHeight]
   );
 
   const resolvedErrorTitle =
@@ -264,7 +325,7 @@ export const NotesList = React.memo<NotesListProps>(({
       )}
 
       {/* Panel Body */}
-      <div className="notes-list-content" onScroll={handleScroll}>
+      <div className="notes-list-content" ref={scrollContainerRef} onScroll={handleScroll}>
         {/* Loading State */}
         {status === "loading" && (
           <LoadingState count={4} message={isSearchMode ? "Searching..." : undefined} />
@@ -306,6 +367,12 @@ export const NotesList = React.memo<NotesListProps>(({
               className="notes-list-items"
               role="region"
               aria-label={isTrashMode ? "Trash notes list" : isSearchMode ? "Search results" : "Notes list"}
+              style={
+                shouldVirtualize
+                  ? { paddingTop: `${topSpacerPx}px`, paddingBottom: `${bottomSpacerPx}px` }
+                  : undefined
+              }
+              data-virtual-start={shouldVirtualize ? startIndex : undefined}
             >
               {visibleNotes.map((note) => (
                 <NoteCard

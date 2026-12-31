@@ -54,9 +54,24 @@ const MAX_LABEL_SCAN = 2_000;
  */
 const SCAN_BUDGET_PER_CHAR = 20;
 const MIN_SCAN_BUDGET = 100_000;
-let scanBudget = Infinity;
-function resetScanBudget(length: number): void {
-  scanBudget = Math.max(MIN_SCAN_BUDGET, length * SCAN_BUDGET_PER_CHAR);
+
+interface ScanContext {
+  budget: number;
+}
+
+function createScanContext(length: number): ScanContext {
+  return { budget: Math.max(MIN_SCAN_BUDGET, length * SCAN_BUDGET_PER_CHAR) };
+}
+
+/** Case-insensitive prefix check at `index` without allocating a substring. */
+function startsWithIgnoreCase(src: string, index: number, prefixLower: string): boolean {
+  if (index + prefixLower.length > src.length) return false;
+  for (let k = 0; k < prefixLower.length; k++) {
+    const code = src.charCodeAt(index + k);
+    const lower = code >= 65 && code <= 90 ? code + 32 : code;
+    if (lower !== prefixLower.charCodeAt(k)) return false;
+  }
+  return true;
 }
 const INTERNAL_PREFIX = "notepad://note/";
 export const ATTACHMENT_URI_PREFIX = "notepad://attachment/";
@@ -119,12 +134,12 @@ function countCharRun(src: string, start: number, ch: string): number {
 }
 
 /** Finds the `]` that closes the `[` at `open`, honouring nesting and escapes. */
-function findClosingBracket(src: string, open: number): number {
+function findClosingBracket(src: string, open: number, ctx: ScanContext): number {
   let depth = 0;
   // Link/image labels are short; a bounded window keeps unmatched "[" runs from going quadratic.
   const limit = Math.min(src.length, open + MAX_LABEL_SCAN);
   for (let i = open; i < limit; i++) {
-    if (--scanBudget < 0) return -1;
+    if (--ctx.budget < 0) return -1;
     const ch = src[i];
     if (ch === "\\") {
       i++;
@@ -241,7 +256,12 @@ function parseFmtStyle(raw: string): FmtStyle | null {
 const CLOSING_TAG_RE_CACHE = new Map<string, RegExp>();
 
 /** Finds the matching `</tag>` for an already opened `<tag>` (same-name tags may nest). */
-function findClosingTag(src: string, tag: string, from: number): { index: number; length: number } | null {
+function findClosingTag(
+  src: string,
+  tag: string,
+  from: number,
+  ctx: ScanContext,
+): { index: number; length: number } | null {
   let re = CLOSING_TAG_RE_CACHE.get(tag);
   if (!re) {
     re = new RegExp(`<(/?)${tag}(?:\\s[^<>]*)?>`, "gi");
@@ -251,7 +271,7 @@ function findClosingTag(src: string, tag: string, from: number): { index: number
   let depth = 1;
   let m: RegExpExecArray | null;
   while ((m = re.exec(src))) {
-    if ((scanBudget -= 8) < 0) return null;
+    if ((ctx.budget -= 8) < 0) return null;
     if (m[1]) {
       depth--;
       if (depth === 0) return { index: m.index, length: m[0].length };
@@ -265,6 +285,7 @@ function tryParseFmtTag(
   src: string,
   i: number,
   parseInner: (inner: string) => MdInline[],
+  ctx: ScanContext,
   /** `<b>`, `<i>`, `<code>`: only plain-text notes, Markdown notes have their own syntax for these. */
   allowTextTags = false,
 ): { node: MdInline; end: number } | null {
@@ -278,7 +299,7 @@ function tryParseFmtTag(
   if (!style) return null;
   if (tag !== "mark" && tag !== "span" && styleRaw !== undefined) return null;
   if (tag === "span" && Object.keys(style).length === 0) return null;
-  const close = findClosingTag(src, tag, i + open[0].length);
+  const close = findClosingTag(src, tag, i + open[0].length, ctx);
   if (!close) return null;
   const inner = src.slice(i + open[0].length, close.index);
   if (!inner.trim()) return null;
@@ -297,17 +318,23 @@ function tryParseFmtTag(
 
 /** Plain-text notes: understands only the formatting tags above, everything else stays as typed. */
 const MAX_FORMAT_ONLY_CHARS = 400_000;
-export function parseFormatOnly(src: string, depth = 0): MdInline[] {
+export function parseFormatOnly(src: string, depth = 0, ctx?: ScanContext): MdInline[] {
   const out: MdInline[] = [];
   if (src.length > MAX_FORMAT_ONLY_CHARS || depth > MAX_NESTING || !src.includes("<")) {
     if (src) out.push({ t: "text", v: src });
     return out;
   }
-  if (depth === 0) resetScanBudget(src.length);
+  const scanCtx = ctx ?? createScanContext(src.length);
   let i = 0;
   let textStart = 0;
   while ((i = src.indexOf("<", i)) !== -1) {
-    const fmt = tryParseFmtTag(src, i, (inner) => parseFormatOnly(inner, depth + 1), true);
+    const fmt = tryParseFmtTag(
+      src,
+      i,
+      (inner) => parseFormatOnly(inner, depth + 1, scanCtx),
+      scanCtx,
+      true,
+    );
     if (!fmt) {
       i++;
       continue;
@@ -327,10 +354,10 @@ export function stripFormatTags(src: string): string {
 }
 
 /** Finds a closing emphasis delimiter run `delim` after `from` that can close an opener. */
-function findCloser(src: string, delim: string, from: number): number {
+function findCloser(src: string, delim: string, from: number, ctx: ScanContext): number {
   let i = from;
   while (i < src.length) {
-    if (--scanBudget < 0) return -1;
+    if (--ctx.budget < 0) return -1;
     const ch = src[i];
     if (ch === "\\") {
       i += 2;
@@ -365,11 +392,11 @@ function findCloser(src: string, delim: string, from: number): number {
 
 export function parseInline(src: string): MdInline[] {
   if (src.length > MAX_INLINE_CHARS) return [{ t: "text", v: src }];
-  resetScanBudget(src.length);
-  return parseInlineRange(src, 0);
+  const ctx = createScanContext(src.length);
+  return parseInlineRange(src, 0, ctx);
 }
 
-function parseInlineRange(src: string, depth: number): MdInline[] {
+function parseInlineRange(src: string, depth: number, ctx: ScanContext): MdInline[] {
   const out: MdInline[] = [];
   if (depth > MAX_NESTING) {
     pushText(out, src);
@@ -433,7 +460,7 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
 
     // Images and links
     if (ch === "!" && src[i + 1] === "[") {
-      const close = findClosingBracket(src, i + 1);
+      const close = findClosingBracket(src, i + 1, ctx);
       if (close !== -1 && src[close + 1] === "(") {
         const dest = parseLinkDestination(src, close + 1);
         if (dest) {
@@ -446,7 +473,7 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
             // Attached image from this note: `![name](notepad://attachment/<id>)`, optional `|width`
             const sizeMatch = /^(.*)\|(\d{2,4})$/s.exec(labelSrc);
             const altText = plainText(
-              parseInlineRange(sizeMatch ? sizeMatch[1] : labelSrc, depth + 1),
+              parseInlineRange(sizeMatch ? sizeMatch[1] : labelSrc, depth + 1, ctx),
             ).trim();
             const width = sizeMatch
               ? Math.min(MAX_IMAGE_WIDTH, Math.max(MIN_IMAGE_WIDTH, parseInt(sizeMatch[2], 10)))
@@ -457,7 +484,7 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
                 : { t: "attachment", id: attachmentId, alt: altText, width },
             );
           } else {
-            const alt = plainText(parseInlineRange(labelSrc, depth + 1));
+            const alt = plainText(parseInlineRange(labelSrc, depth + 1, ctx));
             out.push({ t: "image", alt });
           }
           i = dest.end;
@@ -467,7 +494,7 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
       }
     }
     if (ch === "[") {
-      const close = findClosingBracket(src, i);
+      const close = findClosingBracket(src, i, ctx);
       if (close !== -1 && src[close + 1] === "(") {
         const dest = parseLinkDestination(src, close + 1);
         if (dest) {
@@ -488,7 +515,7 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
           } else {
             const safe = sanitizeMarkdownUrl(dest.url);
             flush(i);
-            const label = parseInlineRange(labelSrc, depth + 1);
+            const label = parseInlineRange(labelSrc, depth + 1, ctx);
             if (safe) out.push({ t: "link", href: safe, c: label });
             else for (const node of label) out.push(node);
             i = dest.end;
@@ -513,7 +540,12 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
 
     // Inline formatting tags: <mark>, <u>, <del>, <s>, <span style="color/font-size">
     if (ch === "<") {
-      const fmt = tryParseFmtTag(src, i, (inner) => parseInlineRange(inner, depth + 1));
+      const fmt = tryParseFmtTag(
+        src,
+        i,
+        (inner) => parseInlineRange(inner, depth + 1, ctx),
+        ctx,
+      );
       if (fmt) {
         flush(i);
         out.push(fmt.node);
@@ -524,7 +556,11 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
     }
 
     // Bare URLs
-    if ((ch === "h" || ch === "H") && /^https?:\/\//i.test(src.slice(i, i + 8)) && !isWordChar(src[i - 1])) {
+    if (
+      (ch === "h" || ch === "H") &&
+      (startsWithIgnoreCase(src, i, "https://") || startsWithIgnoreCase(src, i, "http://")) &&
+      !isWordChar(src[i - 1])
+    ) {
       const m = /^https?:\/\/[^\s<>]+/i.exec(src.slice(i, i + 2048));
       if (m) {
         let url = m[0].replace(/[.,;:!?'"]+$/, "");
@@ -557,12 +593,12 @@ function parseInlineRange(src: string, depth: number): MdInline[] {
         const before = src[i - 1];
         if (isWhitespace(after)) continue;
         if (ch === "_" && isWordChar(before)) continue;
-        const end = findCloser(src, delim, i + delim.length);
+        const end = findCloser(src, delim, i + delim.length, ctx);
         if (end === -1) continue;
         const inner = src.slice(i + delim.length, end);
         if (!inner.trim()) continue;
         flush(i);
-        const children = parseInlineRange(inner, depth + 1);
+        const children = parseInlineRange(inner, depth + 1, ctx);
         out.push(
           delim === "~~"
             ? { t: "del", c: children }
