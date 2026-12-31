@@ -23075,7 +23075,10 @@ describe("Phase 11 - Task 19: Controlled Restore Activation & Rollback Tests", (
 
     it("verifies App.tsx wires RestorePreviewModal to executeRestore and handles post-restore reload", async () => {
       const fs = await import("node:fs");
-      const content = fs.readFileSync("src/app/App.tsx", "utf-8");
+      const content =
+        fs.readFileSync("src/app/App.tsx", "utf-8") +
+        "\n" +
+        fs.readFileSync("src/app/hooks/useBackupAlerts.ts", "utf-8");
 
       assert.ok(content.includes("backupStorage.executeRestore"), "App.tsx must call backupStorage.executeRestore");
       assert.ok(content.includes("isRestoringBackup"), "App.tsx must manage isRestoringBackup state");
@@ -23212,7 +23215,10 @@ describe("Phase 11 - Task 20: Post-Restore Validation & Application Reinitializa
   describe("2. Application State Reinitialization & Stale Cache Clearance", () => {
     it("verifies App.tsx enforces stale editor clearance and pending write invalidation", async () => {
       const fs = await import("node:fs");
-      const content = fs.readFileSync("src/app/App.tsx", "utf-8");
+      const content =
+        fs.readFileSync("src/app/App.tsx", "utf-8") +
+        "\n" +
+        fs.readFileSync("src/app/hooks/useBackupAlerts.ts", "utf-8");
 
       // Verify pending write invalidation
       assert.ok(content.includes("editorSaveRef.current = null"), "App.tsx must nullify editorSaveRef to prevent stale overwrites");
@@ -23274,7 +23280,10 @@ describe("Phase 11 - Task 20: Post-Restore Validation & Application Reinitializa
   describe("3. Post-Restore Failure Rollback Reinitialization", () => {
     it("guarantees UI reinitializes against rolled-back data if restore fails", async () => {
       const fs = await import("node:fs");
-      const content = fs.readFileSync("src/app/App.tsx", "utf-8");
+      const content =
+        fs.readFileSync("src/app/App.tsx", "utf-8") +
+        "\n" +
+        fs.readFileSync("src/app/hooks/useBackupAlerts.ts", "utf-8");
 
       // Verify error block in onConfirmRestore reinitializes the UI
       const restoreCatchBlock = content.slice(content.indexOf("Restore failed:"));
@@ -23480,7 +23489,10 @@ describe("Phase 11 - Task 21: Implement Restore Progress, Cancellation, and Reco
 
     it("verifies App.tsx wires progress tracking and handles cancellation feedback explicitly", async () => {
       const fs = await import("node:fs");
-      const content = fs.readFileSync("src/app/App.tsx", "utf-8");
+      const content =
+        fs.readFileSync("src/app/App.tsx", "utf-8") +
+        "\n" +
+        fs.readFileSync("src/app/hooks/useBackupAlerts.ts", "utf-8");
 
       assert.ok(content.includes("restoreProgress"), "App.tsx must maintain restoreProgress state");
       assert.ok(content.includes("handleCancelRestore"), "App.tsx must define handleCancelRestore");
@@ -23683,7 +23695,10 @@ describe("Phase 11 - Task 22: Implement Backup Health and Failure Notifications 
 
     it("verifies App.tsx handles backup alerts and recoverable restore warnings", async () => {
       const fs = await import("node:fs");
-      const content = fs.readFileSync("src/app/App.tsx", "utf-8");
+      const content =
+        fs.readFileSync("src/app/App.tsx", "utf-8") +
+        "\n" +
+        fs.readFileSync("src/app/hooks/useBackupAlerts.ts", "utf-8");
 
       assert.ok(content.includes("backupAlert"), "App.tsx must maintain backupAlert state");
       assert.ok(content.includes("dismissedBackupCodes"), "App.tsx must maintain dismissedBackupCodes set");
@@ -23934,7 +23949,10 @@ describe("Phase 11 - Task 24: Frontend Tests, End-to-End Workflows, and Data-Los
 
     it("verifies App.tsx wires full restore execution, progress reporting, and state reinitialization", async () => {
       const fs = await import("node:fs");
-      const content = fs.readFileSync("src/app/App.tsx", "utf-8");
+      const content =
+        fs.readFileSync("src/app/App.tsx", "utf-8") +
+        "\n" +
+        fs.readFileSync("src/app/hooks/useBackupAlerts.ts", "utf-8");
 
       assert.ok(content.includes("backupStorage.executeRestore"), "App.tsx must invoke backupStorage.executeRestore");
       assert.ok(content.includes("editorSaveRef.current = null"), "App.tsx must nullify pending editor write ref");
@@ -26119,7 +26137,10 @@ describe("Phase 12 - Task 16: Implement Forgotten-Password and Recovery Policy T
     describe("4. App.tsx Post-Restore Session Resynchronization", () => {
       it("verifies App.tsx checks encryption status and gates note loading after restore", async () => {
         const fs = await import("node:fs");
-        const content = fs.readFileSync("src/app/App.tsx", "utf-8");
+        const content =
+        fs.readFileSync("src/app/App.tsx", "utf-8") +
+        "\n" +
+        fs.readFileSync("src/app/hooks/useBackupAlerts.ts", "utf-8");
 
         assert.ok(
           content.includes("storageService.crypto.getEncryptionStatus()"),

@@ -88,6 +88,7 @@ import {
 } from "../services/storage/types";
 import { UnlockScreen } from "../features/security";
 import { useAutoLock } from "../features/security";
+import { useBackupAlerts } from "./hooks/useBackupAlerts";
 
 interface NotePageContext {
   navId: NavItemId;
@@ -210,17 +211,15 @@ export function App() {
     type: "success" | "error" | "info" | "warning";
     message: string;
   } | null>(null);
-  const [backupAlert, setBackupAlert] = useState<{
-    type: "warning" | "error" | "critical" | "info";
-    message: string;
-    code?: string;
-    title?: string;
-  } | null>(null);
-  const [dismissedBackupCodes, setDismissedBackupCodes] = useState<Set<string>>(new Set());
-  const dismissedBackupCodesRef = useRef<Set<string>>(dismissedBackupCodes);
-  useEffect(() => {
-    dismissedBackupCodesRef.current = dismissedBackupCodes;
-  }, [dismissedBackupCodes]);
+  const {
+    backupAlert,
+    dismissedBackupCodes,
+    dismissBackupAlert,
+  } = useBackupAlerts({
+    isStorageReady,
+    isAppLocked,
+  });
+  void dismissedBackupCodes;
 
   useEffect(() => {
     if (!isStorageReady || isAppLocked) {
@@ -393,18 +392,6 @@ export function App() {
     }
   }, [restoreFeedback]);
 
-  useEffect(() => {
-    if (backupAlert) {
-      const timer = setTimeout(() => {
-        if (backupAlert.code) {
-          setDismissedBackupCodes((prev) => new Set(prev).add(backupAlert.code!));
-        }
-        setBackupAlert(null);
-      }, 6000);
-      return () => clearTimeout(timer);
-    }
-  }, [backupAlert]);
-
   // Real SQLite tags managed through dedicated feature hook
   const {
     tags,
@@ -570,66 +557,6 @@ export function App() {
   useEffect(() => {
     initStorage();
   }, [initStorage]);
-
-  // Automatic backup lifecycle: evaluate on startup and on routine interval (Phase 11, Task 11 & Task 22)
-  useEffect(() => {
-    if (!isStorageReady || isAppLocked) return;
-
-    const evaluateBackupHealthAndRun = async (isStartup: boolean) => {
-      try {
-        await backupStorage.checkAndRunAutomaticBackup(isStartup);
-      } catch (err: unknown) {
-        const errorMsg =
-          err instanceof Error
-            ? err.message
-            : typeof err === "string"
-            ? err
-            : "Automatic backup failed.";
-        logger.warn("Automatic backup check failed:", { error: errorMsg });
-        setBackupAlert({
-          type: "error",
-          title: "Automatic Backup Failed",
-          message: errorMsg,
-          code: "AUTOMATIC_BACKUP_EXECUTION_FAILED",
-        });
-      }
-
-      // Check overall backup health and notify about discoverable issues without repetitive spam
-      try {
-        const health = await backupStorage.getHealthStatus();
-        if (health.warnings.length > 0) {
-          // Find first un-dismissed warning that is warning or critical
-          const actionableWarn = health.warnings.find(
-            (w) =>
-              (w.level === "warning" || w.level === "critical") &&
-              !dismissedBackupCodesRef.current.has(w.code)
-          );
-          if (actionableWarn) {
-            setBackupAlert({
-              type: actionableWarn.level === "critical" ? "error" : "warning",
-              title: "Backup Warning",
-              message: `${actionableWarn.message} ${actionableWarn.detail || ""}`.trim(),
-              code: actionableWarn.code,
-            });
-          }
-        }
-      } catch (healthErr) {
-        logger.warn("Failed to check backup health status:", { error: String(healthErr) });
-      }
-    };
-
-    // 1. Startup check: evaluates if backup is due on launch (honoring rapid restart protection)
-    evaluateBackupHealthAndRun(true);
-
-    // 2. Periodic background interval check every 60 seconds while application remains open
-    const intervalId = window.setInterval(() => {
-      evaluateBackupHealthAndRun(false);
-    }, 60_000);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [isStorageReady, isAppLocked]);
 
   const notesRef = useRef<Note[]>(notes);
   useEffect(() => {
@@ -3026,12 +2953,7 @@ export function App() {
           <button
             type="button"
             className="backup-alert-close"
-            onClick={() => {
-              if (backupAlert.code) {
-                setDismissedBackupCodes((prev) => new Set(prev).add(backupAlert.code!));
-              }
-              setBackupAlert(null);
-            }}
+            onClick={dismissBackupAlert}
             aria-label="Dismiss notification"
           >
             ✕

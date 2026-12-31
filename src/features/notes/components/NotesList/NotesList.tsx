@@ -3,6 +3,7 @@ import { NoteListItem, NotesListStatus } from "../../types";
 import { NoteCard } from "./NoteCard";
 import { Badge, EmptyState, ErrorState, LoadingState } from "../../../../components/ui";
 import { SearchErrorBoundary } from "../../../search";
+import { computeVirtualWindow } from "../../utils/virtualWindow";
 import "./NotesList.css";
 
 export interface NotesListProps {
@@ -170,14 +171,19 @@ export const NotesList = React.memo<NotesListProps>(({
         bottomSpacerPx: 0,
       };
     }
-    const rawStart = Math.max(0, Math.floor(scrollTop / ESTIMATED_ROW_HEIGHT) - OVERSCAN);
-    const visibleSlots = Math.ceil(viewportHeight / ESTIMATED_ROW_HEIGHT) + OVERSCAN * 2;
-    const rawEnd = Math.min(effectiveCount, rawStart + visibleSlots);
+    const win = computeVirtualWindow({
+      count: effectiveCount,
+      scrollTop,
+      viewportHeight,
+      threshold: VIRTUALIZE_THRESHOLD,
+      rowHeight: ESTIMATED_ROW_HEIGHT,
+      overscan: OVERSCAN,
+    });
     return {
-      visibleNotes: notes.slice(rawStart, rawEnd),
-      startIndex: rawStart,
-      topSpacerPx: rawStart * ESTIMATED_ROW_HEIGHT,
-      bottomSpacerPx: Math.max(0, (effectiveCount - rawEnd) * ESTIMATED_ROW_HEIGHT),
+      visibleNotes: notes.slice(win.startIndex, win.endIndex),
+      startIndex: win.startIndex,
+      topSpacerPx: win.topSpacerPx,
+      bottomSpacerPx: win.bottomSpacerPx,
     };
   }, [shouldVirtualize, notes, effectiveCount, scrollTop, viewportHeight]);
 

@@ -17,6 +17,7 @@ import { logger } from "../../../../utils/logger";
 import { isExternalId } from "../../../../utils/externalDocuments";
 import { closeAfterPendingWrites } from "../../services/closeGuard";
 import { EditHistory, historyShortcut, type HistoryAction } from "../../utils/editHistory";
+import { createSessionViewCache, type NoteSessionViewState } from "../../utils/sessionViewCache";
 import {
   applyInlineFormat,
   applyLineFormat,
@@ -219,32 +220,14 @@ const ExportIcon = () => (
   </svg>
 );
 
-interface NoteSessionViewState {
-  cursorStart: number;
-  cursorEnd: number;
-  scrollTop: number;
-}
-
 // Session-level bounded LRU memory for preserving cursor and scroll position per note.
-const MAX_SESSION_VIEW_CACHE_ENTRIES = 200;
-const sessionViewCache = new Map<string, NoteSessionViewState>();
+const sessionViewCache = createSessionViewCache(200);
 
 function getSessionView(noteId: string): NoteSessionViewState | undefined {
-  const existing = sessionViewCache.get(noteId);
-  if (!existing) return undefined;
-  // Refresh insertion order for LRU eviction.
-  sessionViewCache.delete(noteId);
-  sessionViewCache.set(noteId, existing);
-  return existing;
+  return sessionViewCache.get(noteId);
 }
 
 function setSessionView(noteId: string, state: NoteSessionViewState): void {
-  if (sessionViewCache.has(noteId)) {
-    sessionViewCache.delete(noteId);
-  } else if (sessionViewCache.size >= MAX_SESSION_VIEW_CACHE_ENTRIES) {
-    const oldestKey = sessionViewCache.keys().next().value;
-    if (oldestKey !== undefined) sessionViewCache.delete(oldestKey);
-  }
   sessionViewCache.set(noteId, state);
 }
 
