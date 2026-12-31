@@ -12978,8 +12978,8 @@ fn test_phase12_task_17_safe_migration_and_interrupted_state_detection() {
     );
     let disk_bytes = std::fs::read(&att_disk_path).expect("Read attachment failed");
     assert!(
-        disk_bytes.starts_with(&[personal_notepad_lib::storage::crypto::ENVELOPE_VERSION_V1]),
-        "Disk envelope version byte must match ENVELOPE_VERSION_V1"
+        personal_notepad_lib::storage::crypto::is_v2_encrypted_file_header(&disk_bytes),
+        "Disk envelope must start with ENVELOPE_V2_MAGIC"
     );
 
     // 8. Invariant: Decrypted notes and attachments match original data byte-for-byte
@@ -13015,10 +13015,10 @@ fn test_phase12_task_17_safe_migration_and_interrupted_state_detection() {
         "Unencrypted markdown # Header\n- Item 1\n- Item 2"
     );
 
-    // Decrypt attachment file on disk using DEK and AAD
+    // Decrypt attachment file on disk using DEK and AAD (auto-detects streaming v2 or legacy v1)
     let att_aad = format!("attachments:{}:{}", note1.id, stored_file_name);
-    let decrypted_file_bytes = personal_notepad_lib::storage::crypto::decrypt_payload(
-        &disk_bytes,
+    let decrypted_file_bytes = personal_notepad_lib::storage::crypto::decrypt_file_to_vec(
+        &att_disk_path,
         &active_dek,
         att_aad.as_bytes(),
     )

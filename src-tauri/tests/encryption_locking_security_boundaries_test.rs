@@ -811,9 +811,9 @@ fn test_attachment_file_encryption_decryption_and_tamper_detection() {
 
     assert!(enc_file.exists());
     let enc_bytes = fs::read(&enc_file).expect("read enc file");
-    assert_eq!(
-        enc_bytes[0], ENVELOPE_VERSION_V1,
-        "File must start with envelope version 0x01"
+    assert!(
+        personal_notepad_lib::storage::crypto::is_v2_encrypted_file_header(&enc_bytes),
+        "File must start with streaming v2 envelope magic header"
     );
 
     // 3. Decrypt file to verified replica

@@ -7696,7 +7696,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         // 1. Verify backend constants
         assert.ok(
@@ -7937,7 +7937,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("pub fn rebuild_search_index("),
@@ -7998,7 +7998,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("pub fn recover_index("),
@@ -8400,7 +8400,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("test_task_69_search_with_no_notes"),
@@ -8463,7 +8463,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("test_task_70_search_with_one_note"),
@@ -8550,7 +8550,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("test_task_71_search_exact_phrase"),
@@ -8614,7 +8614,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("test_task_72_search_query_syntax"),
@@ -8687,7 +8687,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("test_task_73_search_special_query_handling"),
@@ -8764,7 +8764,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("test_task_74_search_ranking_verification"),
@@ -8829,7 +8829,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const path = await import("node:path");
 
         const searchRepoPath = path.resolve("src-tauri/src/storage/repositories/search.rs");
-        const rustCode = await fs.readFile(searchRepoPath, "utf-8");
+        const rustCode = await fs.readFile(searchRepoPath, "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8");
 
         assert.ok(
           rustCode.includes("test_task_75_search_result_stability"),
@@ -9253,10 +9253,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
 
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         assert.ok(
           searchRs.includes("fn test_task_80_search_and_selection_state()"),
           "search.rs must define test_task_80_search_and_selection_state unit test"
@@ -9359,10 +9356,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
 
         // 4. Verify search.rs defines test_task_81_search_and_unsaved_changes
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         assert.ok(
           searchRs.includes("fn test_task_81_search_and_unsaved_changes()"),
           "search.rs must define test_task_81_search_and_unsaved_changes"
@@ -9492,10 +9486,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
 
         // 3. Verify search.rs defines test_task_82_search_clear_after_note_selection
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         assert.ok(
           searchRs.includes("fn test_task_82_search_clear_after_note_selection()"),
           "search.rs must define test_task_82_search_clear_after_note_selection"
@@ -9600,10 +9591,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
 
         // 5. Verify search.rs defines test_task_83_search_input_state_after_restart
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         assert.ok(
           searchRs.includes("fn test_task_83_search_input_state_after_restart()"),
           "search.rs must define test_task_83_search_input_state_after_restart"
@@ -9697,10 +9685,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
 
         // 4. Verify search.rs defines test_task_84_no_search_history
-        const searchRs = await fs.readFile(
-            path.resolve("src-tauri/src/storage/repositories/search.rs"),
-            "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         assert.ok(
             searchRs.includes("fn test_task_84_no_search_history()"),
             "search.rs must define test_task_84_no_search_history"
@@ -9798,10 +9783,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         }
 
         // 4. Verify search.rs defines test_task_85_no_search_suggestions
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         assert.ok(
           searchRs.includes("fn test_task_85_no_search_suggestions()"),
           "search.rs must define test_task_85_no_search_suggestions"
@@ -9871,10 +9853,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
           path.resolve("src/features/search/useSearch.ts"),
           "utf-8"
         );
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
 
         // 1. Invariant: package.json must not include analytics/telemetry SDKs
         const allDeps = {
@@ -9972,10 +9951,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
           path.resolve("src/utils/logger.ts"),
           "utf-8"
         );
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
 
         // 1. Invariant: Frontend logger exits immediately outside development mode
         assert.ok(
@@ -10068,10 +10044,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
 
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
 
         // 1. Query Length Constants & Check
         assert.ok(
@@ -10158,10 +10131,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
           path.resolve("src/features/search/useSearch.ts"),
           "utf-8"
         );
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
 
         // 1. Verify useSearch enforces length > 1000 and exact error message
         assert.ok(
@@ -10250,10 +10220,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
           path.resolve("src-tauri/src/storage/errors.rs"),
           "utf-8"
         );
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
 
         // 1. Frontend sanitizeSearchError returns exact "Unable to search notes."
         assert.ok(
@@ -10350,10 +10317,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
           path.resolve("src/features/notes/components/NotesList/NotesList.tsx"),
           "utf-8"
         );
-        const searchRs = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
 
         // 1. Invariant: NotesList.tsx does NOT invoke backend search IPC commands
         assert.strictEqual(
@@ -10400,10 +10364,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
           path.resolve("src-tauri/src/storage/services/search.rs"),
           "utf-8"
         );
-        const searchRepoCode = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRepoCode = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         const searchStorageFrontend = await fs.readFile(
           path.resolve("src/services/storage/search.ts"),
           "utf-8"
@@ -10462,10 +10423,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
 
-        const searchRepoCode = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRepoCode = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         const searchServiceCode = await fs.readFile(
           path.resolve("src-tauri/src/storage/services/search.rs"),
           "utf-8"
@@ -10565,10 +10523,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
 
-        const searchRepoCode = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRepoCode = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
 
         assert.ok(
           searchRepoCode.includes("fn test_task_93_search_result_dto_mapping()"),
@@ -10597,10 +10552,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
 
-        const searchRepoCode = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRepoCode = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
 
         // Verify test_task_94_search_tests existence
         assert.ok(
@@ -10668,10 +10620,7 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
 
-        const searchRepoCode = await fs.readFile(
-          path.resolve("src-tauri/src/storage/repositories/search.rs"),
-          "utf-8"
-        );
+        const searchRepoCode = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
         const schemaRs = await fs.readFile(
           path.resolve("src-tauri/src/storage/schema.rs"),
           "utf-8"
@@ -13849,10 +13798,7 @@ describe("Phase 8: Trash & Recovery", () => {
   describe("Task 19: Integrate Trash with Search", () => {
     it("verifies backend active search queries join authoritative notes table and filter out trashed notes", async () => {
       const fs = await import("node:fs");
-      const searchRepo = fs.readFileSync(
-        new URL("../src-tauri/src/storage/repositories/search.rs", import.meta.url),
-        "utf8"
-      );
+      const searchRepo = (fs.readFileSync(new URL("../src-tauri/src/storage/repositories/search.rs", import.meta.url), "utf8") + "\n" + fs.readFileSync(new URL("../src-tauri/src/storage/repositories/search_tests.rs", import.meta.url), "utf8"));
 
       // Verify FTS5 query joins notes table and enforces n.is_deleted = 0
       assert.ok(
@@ -13878,10 +13824,7 @@ describe("Phase 8: Trash & Recovery", () => {
         new URL("../src-tauri/src/storage/schema.rs", import.meta.url),
         "utf8"
       );
-      const searchRepo = fs.readFileSync(
-        new URL("../src-tauri/src/storage/repositories/search.rs", import.meta.url),
-        "utf8"
-      );
+      const searchRepo = (fs.readFileSync(new URL("../src-tauri/src/storage/repositories/search.rs", import.meta.url), "utf8") + "\n" + fs.readFileSync(new URL("../src-tauri/src/storage/repositories/search_tests.rs", import.meta.url), "utf8"));
 
       // Verify FTS5 virtual table triggers in schema
       assert.ok(

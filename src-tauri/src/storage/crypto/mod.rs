@@ -20,8 +20,10 @@ pub use migration::{
 
 pub use cipher::{
     decrypt_file_to_file, decrypt_file_to_vec, decrypt_payload, decrypt_string,
-    encrypt_file_to_file, encrypt_payload, encrypt_string, is_encrypted_string,
-    ENCRYPTED_PREFIX_V1, ENVELOPE_VERSION_V1, MIN_ENVELOPE_LEN,
+    encrypt_file_to_file, encrypt_payload, encrypt_string, expected_v2_encrypted_file_size,
+    is_encrypted_string, is_v2_encrypted_file_header, ENCRYPTED_PREFIX_V1,
+    ENVELOPE_V2_HEADER_LEN, ENVELOPE_V2_MAGIC, ENVELOPE_VERSION_V1, MIN_ENVELOPE_LEN,
+    STREAM_CHUNK_SIZE,
 };
 pub use kdf::{
     derive_kek, generate_dek, generate_salt, unwrap_dek, wrap_dek, DEK_WRAP_ASSOCIATED_DATA,

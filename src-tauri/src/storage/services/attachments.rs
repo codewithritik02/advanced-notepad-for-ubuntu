@@ -510,8 +510,11 @@ impl AttachmentService {
                 Some(disk_file) => {
                     let expected_size = att.file_size as u64;
                     let matches_plaintext = disk_file.file_size == expected_size;
-                    let matches_encrypted = disk_file.file_size
+                    let matches_encrypted_v1 = disk_file.file_size
                         == expected_size + crate::storage::crypto::MIN_ENVELOPE_LEN as u64;
+                    let matches_encrypted_v2 = disk_file.file_size
+                        == crate::storage::crypto::expected_v2_encrypted_file_size(expected_size);
+                    let matches_encrypted = matches_encrypted_v1 || matches_encrypted_v2;
 
                     if !matches_plaintext && !matches_encrypted {
                         size_mismatches.push(SizeMismatchIssue {
@@ -1294,11 +1297,13 @@ mod tests {
         assert!(stored_path.exists());
         let disk_bytes = fs::read(&stored_path).unwrap();
 
+        assert!(crate::storage::crypto::is_v2_encrypted_file_header(
+            &disk_bytes
+        ));
         assert_eq!(
-            disk_bytes[0],
-            crate::storage::crypto::cipher::ENVELOPE_VERSION_V1
+            disk_bytes.len() as u64,
+            crate::storage::crypto::expected_v2_encrypted_file_size(plaintext_payload.len() as u64)
         );
-        assert_eq!(disk_bytes.len(), plaintext_payload.len() + 29);
         assert!(!disk_bytes
             .windows(plaintext_payload.len())
             .any(|w| w == plaintext_payload));

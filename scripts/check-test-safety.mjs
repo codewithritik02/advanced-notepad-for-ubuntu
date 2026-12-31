@@ -36,7 +36,9 @@ function* rustFiles(dir) {
 
 /** The part of a source file that only exists in test builds. */
 function testRegion(file, text) {
-  if (file.includes(`${path.sep}tests${path.sep}`)) return { start: 0, body: text };
+  if (file.includes(`${path.sep}tests${path.sep}`) || file.endsWith("_tests.rs")) {
+    return { start: 0, body: text };
+  }
   const marker = /#\[cfg\(test\)\]\s*\n\s*(?:#\[[^\]]*\]\s*\n\s*)*(?:pub\s+)?mod\s+\w+\s*\{/g;
   let first = null;
   for (const match of text.matchAll(marker)) {

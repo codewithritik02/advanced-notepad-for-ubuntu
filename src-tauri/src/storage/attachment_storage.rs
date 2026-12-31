@@ -261,7 +261,7 @@ impl AttachmentStorage {
             })?;
 
             let expected_size =
-                validated.file_size + crate::storage::crypto::MIN_ENVELOPE_LEN as u64;
+                crate::storage::crypto::expected_v2_encrypted_file_size(validated.file_size);
             if meta.len() != expected_size {
                 return Err(AttachmentError::FileOperationFailed(format!(
                     "Encrypted file size mismatch: expected {expected_size} bytes, found {} bytes",
@@ -626,11 +626,15 @@ impl AttachmentStorage {
     /// Checks if a file on disk starts with the authenticated encryption envelope without relying on file extensions.
     pub fn is_encrypted_file(path: &Path) -> bool {
         if let Ok(meta) = fs::metadata(path) {
-            if meta.len() >= crate::storage::crypto::MIN_ENVELOPE_LEN as u64 {
+            if meta.len() >= crate::storage::crypto::ENVELOPE_V2_HEADER_LEN as u64 {
                 if let Ok(mut f) = File::open(path) {
-                    let mut version_byte = [0u8; 1];
-                    if f.read_exact(&mut version_byte).is_ok() {
-                        return version_byte[0] == crate::storage::crypto::ENVELOPE_VERSION_V1;
+                    let mut header = [0u8; 8];
+                    if f.read_exact(&mut header).is_ok() {
+                        if crate::storage::crypto::is_v2_encrypted_file_header(&header) {
+                            return true;
+                        }
+                        return header[0] == crate::storage::crypto::ENVELOPE_VERSION_V1
+                            && meta.len() >= crate::storage::crypto::MIN_ENVELOPE_LEN as u64;
                     }
                 }
             }
@@ -1276,7 +1280,7 @@ mod tests {
 
     #[test]
     fn test_task_10_store_file_with_key_and_cleanup() {
-        use crate::storage::crypto::{cipher::ENVELOPE_VERSION_V1, SecretBytes};
+        use crate::storage::crypto::SecretBytes;
 
         let (storage, temp_dir) = setup_test_storage();
         let note_id = Uuid::new_v4().to_string();
@@ -1300,8 +1304,13 @@ mod tests {
 
         // 2. Inspect raw file envelope
         let disk_bytes = fs::read(&stored_abs).unwrap();
-        assert_eq!(disk_bytes[0], ENVELOPE_VERSION_V1);
-        assert_eq!(disk_bytes.len(), secret_data.len() + 29);
+        assert!(crate::storage::crypto::is_v2_encrypted_file_header(
+            &disk_bytes
+        ));
+        assert_eq!(
+            disk_bytes.len() as u64,
+            crate::storage::crypto::expected_v2_encrypted_file_size(secret_data.len() as u64)
+        );
 
         // Verify plaintext is not leaked anywhere in the file
         let contains_plaintext = disk_bytes
@@ -1318,14 +1327,14 @@ mod tests {
         // 4. Decrypt manually with matching AAD and verify contents
         let aad = format!("attachments:{}:{}", note_id, stored.stored_name);
         let decrypted =
-            crate::storage::crypto::cipher::decrypt_payload(&disk_bytes, &dek, aad.as_bytes())
+            crate::storage::crypto::cipher::decrypt_file_to_vec(&stored_abs, &dek, aad.as_bytes())
                 .unwrap();
         assert_eq!(decrypted, secret_data);
 
         // Decrypt with tampered AAD must fail
         let bad_aad = format!("attachments:wrong_note:{}", stored.stored_name);
-        assert!(crate::storage::crypto::cipher::decrypt_payload(
-            &disk_bytes,
+        assert!(crate::storage::crypto::cipher::decrypt_file_to_vec(
+            &stored_abs,
             &dek,
             bad_aad.as_bytes()
         )
