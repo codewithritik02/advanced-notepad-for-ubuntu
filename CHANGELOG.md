@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.15] - 2026-12-31
+
+### Added
+- **Unified ZIP-Only Export Page:** Replaced legacy separate export modals with a unified `ExportPage` backed by lightweight tree queries and pure selection tree helpers, with all export entry points consolidated (including the sidebar Export action).
+- **Color-Coded File-Type Icons:** Distinct file-type icons across Explorer, External Documents, and Search results.
+
+### Fixed
+- **Explorer Cache Refresh After Import:** `handleConfirmImport` now calls `explorer.invalidateAll()` so imported notes appear immediately inside expanded folders.
+- **Import Preview Conflict Policy & Error Feedback:** Removed the no-op `"Ask before conflict"` (`value="ask"`) option from `ImportPreviewModal` (keeping `DuplicatePolicy::Ask` in Rust for backwards compatibility) and added an inline `role="alert"` error banner when import fails.
+- **Atomic ZIP Export Commit:** Removed unconditional `remove_file` before `rename` on Unix in `notes_zip.rs` (kept under `#[cfg(windows)]`) so a failed rename never deletes an existing `.zip`.
+- **Import Preview Notebook Paths & Dark Mode Native Controls:** Target notebook dropdown now shows cycle-safe full hierarchy paths sorted A–Z via `computeNotebookPath`, and `tokens.css` sets `color-scheme: light` / `color-scheme: dark` for native checkboxes and scrollbars.
+- **Sidebar Resize Drag Stability:** Attached drag listeners to `window` to prevent dropped pointer capture and deferred editor reflow/minimap redraws during drag.
+
+### Performance
+- **Single-Pass Encrypted Import Deduplication (`O(N + M)`):** Introduced SHA-256 `DuplicateLookupIndex` built lazily once per encrypted scan/import batch, including intra-batch deduplication.
+- **Single-Pass ZIP Export & Streaming Asset Writes:** Added `resolve_export_targets_lightweight` to eliminate double decryption and N+1 tag/hierarchy queries during ZIP export, and streamed attachments sequentially before the note body so peak RAM stays bounded to one attachment without leaving broken `assets/` links.
+
+---
+
 ## [0.1.14] - 2026-12-31
 
 ### Added
