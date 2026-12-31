@@ -150,6 +150,16 @@ ALTER TABLE notes ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_notes_is_hidden ON notes(is_hidden);
 "#;
 
+/// SQL DDL for External Documents table (Migration 006)
+pub const MIGRATION_006_EXTERNAL_DOCUMENTS_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS external_documents (
+    id TEXT PRIMARY KEY NOT NULL,
+    path TEXT NOT NULL UNIQUE,
+    opened_at TEXT NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0
+);
+"#;
+
 /// SQL DDL for Note listing and ordering optimization (Phase 13, Task 9)
 pub const NOTE_LIST_INDEXES_SQL: &str = r#"
 -- 1. Covering index for active notes listing and sorting

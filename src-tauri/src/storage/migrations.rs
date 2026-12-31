@@ -1,8 +1,8 @@
 use crate::storage::errors::StorageError;
 use crate::storage::schema::{
     INITIAL_SCHEMA_SQL, MIGRATION_002_FTS5_SQL, MIGRATION_003_ATTACHMENTS_SCHEMA_SQL,
-    MIGRATION_004_TRASH_INDEXES_SQL, MIGRATION_005_HIDDEN_NOTES_SQL, NOTE_LIST_HIDDEN_INDEXES_SQL,
-    NOTE_LIST_INDEXES_SQL,
+    MIGRATION_004_TRASH_INDEXES_SQL, MIGRATION_005_HIDDEN_NOTES_SQL,
+    MIGRATION_006_EXTERNAL_DOCUMENTS_SQL, NOTE_LIST_HIDDEN_INDEXES_SQL, NOTE_LIST_INDEXES_SQL,
 };
 use rusqlite::Connection;
 
@@ -41,10 +41,15 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "005_hidden_notes",
         sql: MIGRATION_005_HIDDEN_NOTES_SQL,
     },
+    Migration {
+        version: 6,
+        name: "006_external_documents",
+        sql: MIGRATION_006_EXTERNAL_DOCUMENTS_SQL,
+    },
 ];
 
 /// Newest schema version this build can safely read and write.
-pub const LATEST_SCHEMA_VERSION: i32 = 5;
+pub const LATEST_SCHEMA_VERSION: i32 = 6;
 
 /// Returns zero for an uninitialized database, otherwise the highest recorded migration.
 pub fn current_schema_version(conn: &Connection) -> Result<i32, StorageError> {
@@ -246,6 +251,22 @@ pub fn run_migrations_custom(
             let tx = conn.transaction()?;
             match tx.execute_batch(migration.sql) {
                 Ok(_) => {
+                    // Upgrade pre-pinning external_documents tables created before Migration 006.
+                    if migration.version == 6 {
+                        let has_pinned: bool = tx
+                            .query_row(
+                                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('external_documents') WHERE name = 'pinned')",
+                                [],
+                                |row| row.get(0),
+                            )
+                            .unwrap_or(false);
+                        if !has_pinned {
+                            tx.execute(
+                                "ALTER TABLE external_documents ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+                                [],
+                            )?;
+                        }
+                    }
                     let now = chrono::Utc::now().to_rfc3339();
                     tx.execute(
                         "INSERT INTO _migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",

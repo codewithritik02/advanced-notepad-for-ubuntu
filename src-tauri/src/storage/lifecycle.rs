@@ -67,9 +67,10 @@ pub fn initialize_application_storage(
     let crypto_session = CryptoSession::init_and_recover(&connection, &paths)
         .map_err(ApplicationLifecycleError::InitializeEncryption)?;
 
+    let db_path = paths.database_file.clone();
     Ok(InitializedApplicationStorage {
         paths,
-        database: Database::new(connection),
+        database: Database::with_path(connection, db_path),
         crypto_session,
         instance_lock,
     })

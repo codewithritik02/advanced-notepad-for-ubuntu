@@ -291,7 +291,7 @@ pub fn prune_unpinned_external(conn: &Connection) {
             .unwrap_or_default();
         let _ = conn.execute("DELETE FROM external_documents WHERE pinned = 0", []);
         if !removed_ids.is_empty() {
-            if let Ok(mut guard) = KNOWN_MTIMES.lock() {
+            if let Ok(mut guard) = KNOWN_STAMPS.lock() {
                 if let Some(map) = guard.as_mut() {
                     for id in removed_ids {
                         map.remove(&id);
@@ -303,7 +303,6 @@ pub fn prune_unpinned_external(conn: &Connection) {
 }
 
 pub fn set_external_pinned(conn: &Connection, id: &str, pinned: bool) -> Result<bool, String> {
-    ensure_external_table(conn).map_err(|e| e.to_string())?;
     conn.execute(
         "UPDATE external_documents SET pinned = ?1 WHERE id = ?2",
         rusqlite::params![pinned as i64, id],
@@ -330,7 +329,6 @@ fn external_from_row(
 }
 
 pub fn list_external_documents(conn: &Connection) -> Result<Vec<ExternalDocument>, String> {
-    ensure_external_table(conn).map_err(|e| e.to_string())?;
     let mut stmt = conn
         .prepare("SELECT id, path, opened_at, pinned FROM external_documents ORDER BY pinned DESC, opened_at DESC, rowid DESC")
         .map_err(|e| e.to_string())?;
@@ -352,7 +350,6 @@ pub fn get_external_document(
     conn: &Connection,
     id: &str,
 ) -> Result<Option<ExternalDocument>, String> {
-    ensure_external_table(conn).map_err(|e| e.to_string())?;
     match conn.query_row(
         "SELECT id, path, opened_at, pinned FROM external_documents WHERE id = ?1",
         [id],
@@ -373,12 +370,11 @@ pub fn get_external_document(
 
 /// Forgets the document. The file on disk is never touched.
 pub fn close_external_document(conn: &Connection, id: &str) -> Result<bool, String> {
-    ensure_external_table(conn).map_err(|e| e.to_string())?;
     let removed = conn
         .execute("DELETE FROM external_documents WHERE id = ?1", [id])
         .map(|n| n > 0)
         .map_err(|e| e.to_string())?;
-    if let Ok(mut guard) = KNOWN_MTIMES.lock() {
+    if let Ok(mut guard) = KNOWN_STAMPS.lock() {
         if let Some(map) = guard.as_mut() {
             map.remove(id);
         }
@@ -387,7 +383,6 @@ pub fn close_external_document(conn: &Connection, id: &str) -> Result<bool, Stri
 }
 
 fn register_external(conn: &Connection, canonical: &Path) -> Result<ExternalDocument, String> {
-    ensure_external_table(conn).map_err(|e| e.to_string())?;
     let path = canonical.to_string_lossy().into_owned();
     let now = chrono::Utc::now().to_rfc3339();
     let existing: Option<String> = conn
@@ -433,31 +428,76 @@ fn read_external_text(path: &Path) -> Result<String, String> {
     Ok(validated.text)
 }
 
-/// Modification time of each external file as last read or written by this app, used to refuse a
-/// save that would silently overwrite changes made to the file by another program.
-static KNOWN_MTIMES: std::sync::Mutex<
-    Option<std::collections::HashMap<String, std::time::SystemTime>>,
-> = std::sync::Mutex::new(None);
+/// Snapshot of an external file as last read or written by this app, combining size, mtime, and
+/// SHA-256 so same-second external edits are caught reliably before overwriting.
+#[derive(Debug, Clone, Copy)]
+struct FileStamp {
+    size: u64,
+    mtime: Option<std::time::SystemTime>,
+    sha256: [u8; 32],
+}
 
-fn remember_mtime(id: &str, path: &Path) {
-    if let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) {
-        if let Ok(mut guard) = KNOWN_MTIMES.lock() {
-            guard
-                .get_or_insert_with(Default::default)
-                .insert(id.to_string(), modified);
-        }
+static KNOWN_STAMPS: std::sync::Mutex<Option<std::collections::HashMap<String, FileStamp>>> =
+    std::sync::Mutex::new(None);
+
+fn compute_sha256(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
+
+fn remember_stamp(id: &str, path: &Path, bytes: &[u8]) {
+    let meta = std::fs::metadata(path).ok();
+    let stamp = FileStamp {
+        size: meta.as_ref().map(|m| m.len()).unwrap_or(bytes.len() as u64),
+        mtime: meta.and_then(|m| m.modified().ok()),
+        sha256: compute_sha256(bytes),
+    };
+    if let Ok(mut guard) = KNOWN_STAMPS.lock() {
+        guard
+            .get_or_insert_with(Default::default)
+            .insert(id.to_string(), stamp);
     }
 }
 
-fn changed_on_disk(id: &str, path: &Path) -> bool {
-    let known = KNOWN_MTIMES
+fn changed_on_disk(id: &str, path: &Path, current_bytes: &[u8]) -> bool {
+    let known = KNOWN_STAMPS
         .lock()
         .ok()
         .and_then(|guard| guard.as_ref().and_then(|map| map.get(id).copied()));
-    match (known, std::fs::metadata(path).and_then(|m| m.modified())) {
-        (Some(known), Ok(current)) => known != current,
-        _ => false,
+    let Some(known) = known else {
+        return false;
+    };
+    if current_bytes.len() as u64 != known.size {
+        return true;
     }
+    let current_hash = compute_sha256(current_bytes);
+    if current_hash != known.sha256 {
+        return true;
+    }
+    // Same bytes means no actual overwrite risk even if mtime was touched.
+    let _ = known.mtime;
+    let _ = path;
+    false
+}
+
+/// Uses CRLF when the majority of line endings in `bytes` are `\r\n`, avoiding converting an
+/// entire LF file to CRLF because of one stray Windows line ending.
+fn detect_crlf_majority(bytes: &[u8]) -> bool {
+    let mut crlf = 0usize;
+    let mut lf = 0usize;
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'\n' {
+            if i > 0 && bytes[i - 1] == b'\r' {
+                crlf += 1;
+            } else {
+                lf += 1;
+            }
+        }
+    }
+    crlf > lf
 }
 
 /// The document as a note, so the editor can show it like any other note. Read fresh from disk.
@@ -465,8 +505,11 @@ pub fn load_external_note(conn: &Connection, id: &str) -> Result<Option<Note>, S
     let Some(doc) = get_external_document(conn, id)? else {
         return Ok(None);
     };
-    let content = read_external_text(Path::new(&doc.path))?;
-    remember_mtime(&doc.id, Path::new(&doc.path));
+    let path = Path::new(&doc.path);
+    let content = read_external_text(path)?;
+    if let Ok(raw_bytes) = std::fs::read(path) {
+        remember_stamp(&doc.id, path, &raw_bytes);
+    }
     Ok(Some(external_note(&doc, content)))
 }
 
@@ -491,23 +534,23 @@ fn external_note(doc: &ExternalDocument, content: String) -> Note {
     }
 }
 
-/// Saves edited content back into the file, keeping its BOM and Windows line endings.
+/// Saves edited content back into the file, keeping its BOM and majority line ending style.
 pub fn save_external_note(conn: &Connection, id: &str, content: &str) -> Result<Note, String> {
     let doc = get_external_document(conn, id)?
         .ok_or_else(|| "This document is no longer open.".to_string())?;
     let path = PathBuf::from(&doc.path);
-    if changed_on_disk(&doc.id, &path) {
+    let existing = std::fs::read(&path).map_err(|_| {
+        "The file was moved or deleted, so it cannot be saved. Close it and reopen the file."
+            .to_string()
+    })?;
+    if changed_on_disk(&doc.id, &path, &existing) {
         return Err(
             "The file was changed by another program since it was opened, so saving would overwrite those changes. Copy your text, close the document and reopen the file."
                 .to_string(),
         );
     }
-    let existing = std::fs::read(&path).map_err(|_| {
-        "The file was moved or deleted, so it cannot be saved. Close it and reopen the file."
-            .to_string()
-    })?;
     let had_bom = existing.starts_with(&[0xEF, 0xBB, 0xBF]);
-    let crlf = existing.windows(2).any(|w| w == b"\r\n");
+    let crlf = detect_crlf_majority(&existing);
 
     let normalized = content.replace("\r\n", "\n");
     let mut bytes: Vec<u8> = Vec::with_capacity(normalized.len() + 3);
@@ -521,7 +564,7 @@ pub fn save_external_note(conn: &Connection, id: &str, content: &str) -> Result<
     }
     ImportExportService::write_file_atomically(&path, &bytes)
         .map_err(|error| format!("Could not save the file: {error}"))?;
-    remember_mtime(&doc.id, &path);
+    remember_stamp(&doc.id, &path, &bytes);
     Ok(external_note(&doc, normalized))
 }
 
@@ -1081,12 +1124,12 @@ mod tests {
         fs::write(&file, "one").unwrap();
 
         let conn = rusqlite::Connection::open_in_memory().unwrap();
+        ensure_external_table(&conn).unwrap();
         let canonical = fs::canonicalize(&file).unwrap();
         let doc = register_external(&conn, &canonical).unwrap();
         load_external_note(&conn, &doc.id).unwrap().unwrap();
 
-        // Another program edits the file (ensure a different mtime)
-        std::thread::sleep(std::time::Duration::from_millis(1100));
+        // Another program edits the file with identical byte length (even within the same tick!)
         fs::write(&file, "two").unwrap();
         assert!(save_external_note(&conn, &doc.id, "mine").is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "two");
@@ -1096,6 +1139,13 @@ mod tests {
         save_external_note(&conn, &doc.id, "mine").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn line_ending_detection_uses_majority() {
+        assert!(!detect_crlf_majority(b"a\nb\nc\r\nd\n"));
+        assert!(detect_crlf_majority(b"a\r\nb\r\nc\nd\r\n"));
+        assert!(!detect_crlf_majority(b"single line"));
     }
 
     #[cfg(unix)]

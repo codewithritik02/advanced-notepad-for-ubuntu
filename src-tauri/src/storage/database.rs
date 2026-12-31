@@ -28,17 +28,80 @@ pub const DEFAULT_FOREIGN_KEYS: &str = "ON";
 /// Cache size in kibibytes (-2000 = ~2MB).
 pub const DEFAULT_CACHE_SIZE_KB: i32 = -2000;
 
-/// Central thread-safe Database state for Tauri application
+/// Central thread-safe Database state for Tauri application.
+/// Holds the primary write connection alongside an optional read-only WAL connection so read
+/// queries do not serialize behind long-running writes, snapshots, or backups.
 pub struct Database {
     pub conn: Mutex<Connection>,
+    reader: Mutex<Option<Connection>>,
+    db_path: Option<PathBuf>,
 }
 
 impl Database {
     pub fn new(conn: Connection) -> Self {
         Self {
             conn: Mutex::new(conn),
+            reader: Mutex::new(None),
+            db_path: None,
         }
     }
+
+    /// Creates a `Database` backed by `db_path` with a dedicated read-only WAL connection.
+    /// Falls back cleanly to the primary connection if the read-only handle cannot be opened.
+    pub fn with_path(conn: Connection, db_path: PathBuf) -> Self {
+        let reader_conn = open_read_only_connection(&db_path).ok();
+        Self {
+            conn: Mutex::new(conn),
+            reader: Mutex::new(reader_conn),
+            db_path: Some(db_path),
+        }
+    }
+
+    /// Runs a read-only closure on the dedicated reader connection when available, falling back
+    /// to the writer connection if no reader is open (e.g. in-memory tests or during restore).
+    pub fn with_reader<T>(&self, f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
+        let reader_guard = self.reader.lock().map_err(|e| e.to_string())?;
+        if let Some(conn) = reader_guard.as_ref() {
+            return Ok(f(conn));
+        }
+        drop(reader_guard);
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        Ok(f(&conn))
+    }
+
+    /// Closes the dedicated read-only connection (must be called before replacing the DB file
+    /// on disk during restore so no stale file handles or WAL/SHM mappings remain open).
+    pub fn close_reader(&self) {
+        if let Ok(mut guard) = self.reader.lock() {
+            guard.take();
+        }
+    }
+
+    /// Reopens the dedicated read-only connection after a restore completes or aborts.
+    pub fn reopen_reader(&self) {
+        let Some(ref path) = self.db_path else {
+            return;
+        };
+        if let Ok(mut guard) = self.reader.lock() {
+            *guard = open_read_only_connection(path).ok();
+        }
+    }
+}
+
+/// Opens a dedicated read-only SQLite connection configured for concurrent WAL reads.
+pub fn open_read_only_connection(db_path: &Path) -> Result<Connection, StorageError> {
+    let conn = Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.execute_batch(&format!(
+        "PRAGMA query_only = ON;
+         PRAGMA foreign_keys = ON;
+         PRAGMA busy_timeout = {};
+         PRAGMA cache_size = {};",
+        DEFAULT_BUSY_TIMEOUT_MS, DEFAULT_CACHE_SIZE_KB
+    ))?;
+    Ok(conn)
 }
 
 /// Structured SQLite Configuration for desktop reliability and performance
@@ -478,6 +541,52 @@ mod tests {
         // Original database file must no longer be at `database.sqlite`
         assert!(!db_path.exists());
 
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_database_read_write_split_and_reopen() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("pn_test_rw_split_{}", uuid::Uuid::new_v4()));
+        let db_path = temp_dir.join("database.sqlite");
+        let writer = init_connection(&db_path).expect("Init writer");
+        writer
+            .execute("CREATE TABLE items (id TEXT PRIMARY KEY, val TEXT)", [])
+            .unwrap();
+        writer
+            .execute("INSERT INTO items (id, val) VALUES ('1', 'hello')", [])
+            .unwrap();
+
+        let db = Database::with_path(writer, db_path.clone());
+        // Reader reads committed WAL row while writer lock is held separately.
+        let writer_guard = db.conn.lock().unwrap();
+        let val: String = db
+            .with_reader(|r| r.query_row("SELECT val FROM items WHERE id = '1'", [], |row| row.get(0)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(val, "hello");
+        // Reader enforces read-only mode.
+        let write_attempt = db
+            .with_reader(|r| r.execute("INSERT INTO items (id, val) VALUES ('2', 'nope')", []))
+            .unwrap();
+        assert!(write_attempt.is_err(), "Reader connection must be read-only");
+        drop(writer_guard);
+
+        // Close and reopen reader safely (as done around restore).
+        db.close_reader();
+        let val_fallback: String = db
+            .with_reader(|r| r.query_row("SELECT val FROM items WHERE id = '1'", [], |row| row.get(0)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(val_fallback, "hello");
+        db.reopen_reader();
+        let val_reopened: String = db
+            .with_reader(|r| r.query_row("SELECT val FROM items WHERE id = '1'", [], |row| row.get(0)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(val_reopened, "hello");
+
+        drop(db);
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

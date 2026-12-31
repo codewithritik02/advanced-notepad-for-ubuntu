@@ -239,16 +239,20 @@ pub async fn execute_restore(
         let paths = app.state::<StoragePaths>();
         let session = app.state::<crate::storage::crypto::CryptoSession>();
         let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
+        // Ensure no read-only handle holds open the old database/WAL/SHM files during swap.
+        state.close_reader();
         let emit_handle = app.clone();
-        let res = RestoreService::execute_restore(
+        let restore_result = RestoreService::execute_restore(
             &mut conn,
             &paths,
             request,
             Some(|evt| {
                 let _ = emit_handle.emit("backup-progress", evt);
             }),
-        )
-        .map_err(|e| e.user_friendly_message())?;
+        );
+        // Always reopen the reader handle whether restore succeeded or rolled back.
+        state.reopen_reader();
+        let res = restore_result.map_err(|e| e.user_friendly_message())?;
 
         // Phase 12, Task 19: Immediately refresh crypto session state from the restored database
         let _ = session.refresh_from_database(&conn, &paths);

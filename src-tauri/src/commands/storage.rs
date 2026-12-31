@@ -53,9 +53,10 @@ pub fn filter_visible_note_ids(
     include_hidden: Option<bool>,
 ) -> Result<Vec<String>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NoteRepository::filter_visible_ids(&conn, &ids, include_hidden.unwrap_or(false))
-        .map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        NoteRepository::filter_visible_ids(conn, &ids, include_hidden.unwrap_or(false))
+            .map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -65,9 +66,10 @@ pub fn get_note_counts(
     include_hidden: Option<bool>,
 ) -> Result<crate::storage::models::NoteCountsDto, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NoteRepository::get_note_counts_with_options(&conn, include_hidden.unwrap_or(false))
-        .map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        NoteRepository::get_note_counts_with_options(conn, include_hidden.unwrap_or(false))
+            .map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -86,21 +88,22 @@ pub fn list_notes(
     let page_size = crate::storage::limits::sanitize_pagination_bounds(limit);
     let preview_size = crate::storage::limits::sanitize_preview_limit(content_limit);
     let dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NoteRepository::list_filtered_options(
-        &conn,
-        &crate::storage::models::ListNotesQueryOptions {
-            include_deleted: include_deleted.unwrap_or(false),
-            notebook_id: notebook_id.as_deref(),
-            unfiled_only: unfiled_only.unwrap_or(false),
-            limit: Some(page_size),
-            offset: Some(offset.unwrap_or(0)),
-            content_limit: Some(preview_size),
-            include_hidden: include_hidden.unwrap_or(false),
-        },
-        dek.as_ref(),
-    )
-    .map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        NoteRepository::list_filtered_options(
+            conn,
+            &crate::storage::models::ListNotesQueryOptions {
+                include_deleted: include_deleted.unwrap_or(false),
+                notebook_id: notebook_id.as_deref(),
+                unfiled_only: unfiled_only.unwrap_or(false),
+                limit: Some(page_size),
+                offset: Some(offset.unwrap_or(0)),
+                content_limit: Some(preview_size),
+                include_hidden: include_hidden.unwrap_or(false),
+            },
+            dek.as_ref(),
+        )
+        .map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -110,11 +113,12 @@ pub fn get_note(
     id: String,
 ) -> Result<Option<Note>, String> {
     let dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
     if crate::open_files::is_external_id(&id) {
-        return crate::open_files::load_external_note(&conn, &id);
+        return db.with_reader(|conn| crate::open_files::load_external_note(conn, &id))?;
     }
-    NoteRepository::get_by_id_with_key(&conn, &id, dek.as_ref()).map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        NoteRepository::get_by_id_with_key(conn, &id, dek.as_ref()).map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -230,15 +234,16 @@ pub fn list_trashed_notes(
 ) -> Result<Vec<TrashedNoteItem>, String> {
     let page_size = crate::storage::limits::sanitize_pagination_bounds(limit);
     let dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NoteRepository::list_trashed_items_page_with_options_and_key(
-        &conn,
-        Some(page_size),
-        Some(offset.unwrap_or(0)),
-        include_hidden.unwrap_or(false),
-        dek.as_ref(),
-    )
-    .map_err(|e| e.user_friendly_message())
+    db.with_reader(|conn| {
+        NoteRepository::list_trashed_items_page_with_options_and_key(
+            conn,
+            Some(page_size),
+            Some(offset.unwrap_or(0)),
+            include_hidden.unwrap_or(false),
+            dek.as_ref(),
+        )
+        .map_err(|e| e.user_friendly_message())
+    })?
 }
 
 #[tauri::command]
@@ -341,16 +346,17 @@ pub fn list_favorite_notes(
     let page_size = crate::storage::limits::sanitize_pagination_bounds(limit);
     let preview_size = crate::storage::limits::sanitize_preview_limit(content_limit);
     let dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NoteRepository::list_favorites_page_with_options_and_hidden(
-        &conn,
-        Some(page_size),
-        Some(offset.unwrap_or(0)),
-        Some(preview_size),
-        include_hidden.unwrap_or(false),
-        dek.as_ref(),
-    )
-    .map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        NoteRepository::list_favorites_page_with_options_and_hidden(
+            conn,
+            Some(page_size),
+            Some(offset.unwrap_or(0)),
+            Some(preview_size),
+            include_hidden.unwrap_or(false),
+            dek.as_ref(),
+        )
+        .map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -359,8 +365,7 @@ pub fn list_notebooks(
     session: State<'_, CryptoSession>,
 ) -> Result<Vec<Notebook>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NotebookRepository::list(&conn).map_err(|e| e.to_string())
+    db.with_reader(|conn| NotebookRepository::list(conn).map_err(|e| e.to_string()))?
 }
 
 #[tauri::command]
@@ -370,8 +375,9 @@ pub fn get_notebook(
     id: String,
 ) -> Result<Option<Notebook>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NotebookRepository::get_by_id(&conn, &id).map_err(|e| e.user_friendly_message())
+    db.with_reader(|conn| {
+        NotebookRepository::get_by_id(conn, &id).map_err(|e| e.user_friendly_message())
+    })?
 }
 
 #[tauri::command]
@@ -427,8 +433,7 @@ pub fn list_tags(
     session: State<'_, CryptoSession>,
 ) -> Result<Vec<Tag>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    TagRepository::list(&conn).map_err(|e| e.to_string())
+    db.with_reader(|conn| TagRepository::list(conn).map_err(|e| e.to_string()))?
 }
 
 #[tauri::command]
@@ -438,8 +443,7 @@ pub fn get_tag(
     id: String,
 ) -> Result<Option<Tag>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    TagRepository::get_by_id(&conn, &id).map_err(|e| e.to_string())
+    db.with_reader(|conn| TagRepository::get_by_id(conn, &id).map_err(|e| e.to_string()))?
 }
 
 #[tauri::command]
@@ -507,8 +511,9 @@ pub fn get_note_tags(
     note_id: String,
 ) -> Result<Vec<Tag>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    TagRepository::get_tags_for_note(&conn, &note_id).map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        TagRepository::get_tags_for_note(conn, &note_id).map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -536,17 +541,18 @@ pub fn get_notes_for_tag(
     let page_size = crate::storage::limits::sanitize_pagination_bounds(limit);
     let preview_size = crate::storage::limits::sanitize_preview_limit(content_limit);
     let dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NoteRepository::list_by_tag_page_with_options_and_hidden(
-        &conn,
-        &tag_id,
-        Some(page_size),
-        Some(offset.unwrap_or(0)),
-        Some(preview_size),
-        include_hidden.unwrap_or(false),
-        dek.as_ref(),
-    )
-    .map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        NoteRepository::list_by_tag_page_with_options_and_hidden(
+            conn,
+            &tag_id,
+            Some(page_size),
+            Some(offset.unwrap_or(0)),
+            Some(preview_size),
+            include_hidden.unwrap_or(false),
+            dek.as_ref(),
+        )
+        .map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -556,9 +562,10 @@ pub fn get_tag_note_counts(
     include_hidden: Option<bool>,
 ) -> Result<std::collections::HashMap<String, usize>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    TagRepository::get_tag_note_counts_with_options(&conn, include_hidden.unwrap_or(false))
-        .map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        TagRepository::get_tag_note_counts_with_options(conn, include_hidden.unwrap_or(false))
+            .map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -568,9 +575,10 @@ pub fn get_all_notes_tags(
     include_hidden: Option<bool>,
 ) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    TagRepository::get_all_notes_tag_names_with_options(&conn, include_hidden.unwrap_or(false))
-        .map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        TagRepository::get_all_notes_tag_names_with_options(conn, include_hidden.unwrap_or(false))
+            .map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -580,8 +588,9 @@ pub fn get_tags_for_notes(
     note_ids: Vec<String>,
 ) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    TagRepository::get_tags_for_notes(&conn, &note_ids).map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        TagRepository::get_tags_for_notes(conn, &note_ids).map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -591,8 +600,10 @@ pub fn get_note_metadata(
     note_id: String,
 ) -> Result<Option<crate::storage::models::NoteMetadata>, String> {
     let dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NoteRepository::get_metadata_with_key(&conn, &note_id, dek.as_ref()).map_err(|e| e.to_string())
+    db.with_reader(|conn| {
+        NoteRepository::get_metadata_with_key(conn, &note_id, dek.as_ref())
+            .map_err(|e| e.to_string())
+    })?
 }
 
 #[tauri::command]
@@ -602,15 +613,13 @@ pub fn get_note_notebook_path(
     note_id: String,
 ) -> Result<String, String> {
     let _dek = get_active_dek(&session)?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    NoteRepository::get_notebook_path(&conn, &note_id).map_err(|e| e.to_string())
+    db.with_reader(|conn| NoteRepository::get_notebook_path(conn, &note_id).map_err(|e| e.to_string()))?
 }
 
 #[tauri::command]
 pub fn get_setting(db: State<'_, Database>, key: String) -> Result<Option<String>, String> {
     SettingsRepository::validate_frontend_key(&key).map_err(|e| e.to_string())?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-    SettingsRepository::get(&conn, &key).map_err(|e| e.to_string())
+    db.with_reader(|conn| SettingsRepository::get(conn, &key).map_err(|e| e.to_string()))?
 }
 
 #[tauri::command]
@@ -657,11 +666,7 @@ pub fn diagnose_search_index(
     db: State<'_, Database>,
     _session: State<'_, CryptoSession>,
 ) -> Result<SearchIndexDiagnostic, String> {
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Unable to diagnose search index.".to_string())?;
-    SearchService::diagnose_index(&conn).map_err(|e| e.user_friendly_message())
+    db.with_reader(|conn| SearchService::diagnose_index(conn).map_err(|e| e.user_friendly_message()))?
 }
 
 /// Safely rebuilds or recovers search index (Phase 13, Task 10).
@@ -732,14 +737,10 @@ pub fn list_attachments(
 
     let dek = get_active_dek(&session)?;
 
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-
-    let attachments =
-        AttachmentService::list_attachments_with_key(&conn, trimmed_note_id, dek.as_ref())
-            .map_err(|e| e.user_friendly_message())?;
+    let attachments = db.with_reader(|conn| {
+        AttachmentService::list_attachments_with_key(conn, trimmed_note_id, dek.as_ref())
+            .map_err(|e| e.user_friendly_message())
+    })??;
 
     Ok(attachments
         .into_iter()
@@ -825,21 +826,18 @@ pub fn read_attachment_image(
     id: String,
 ) -> Result<tauri::ipc::Response, String> {
     let dek = get_active_dek(&session)?;
-
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
     let storage = AttachmentStorage::new((*paths).clone());
 
-    let bytes = AttachmentService::read_image_attachment_bytes_with_key(
-        &conn,
-        &storage,
-        &id,
-        dek.as_ref(),
-        MAX_IMAGE_PREVIEW_BYTES,
-    )
-    .map_err(|e| e.user_friendly_message())?;
+    let bytes = db.with_reader(|conn| {
+        AttachmentService::read_image_attachment_bytes_with_key(
+            conn,
+            &storage,
+            &id,
+            dek.as_ref(),
+            MAX_IMAGE_PREVIEW_BYTES,
+        )
+        .map_err(|e| e.user_friendly_message())
+    })??;
 
     Ok(tauri::ipc::Response::new(bytes))
 }
@@ -857,13 +855,10 @@ pub fn get_attachment_count(
         return Ok(0);
     }
 
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-
-    AttachmentRepository::count_by_note_id(&conn, trimmed_note_id)
-        .map_err(|_| "Failed to count attachments for note.".to_string())
+    db.with_reader(|conn| {
+        AttachmentRepository::count_by_note_id(conn, trimmed_note_id)
+            .map_err(|_| "Failed to count attachments for note.".to_string())
+    })?
 }
 
 /// Inspects attachment consistency and detects orphaned or missing files (Phase 7, Task 21).
@@ -933,18 +928,15 @@ pub fn resolve_link_target(
     include_hidden: Option<bool>,
 ) -> Result<ResolvedLinkTarget, String> {
     let dek = get_active_dek(&session)?;
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-
-    InternalLinkService::resolve_link_target_with_options_and_key(
-        &conn,
-        &target_id,
-        include_hidden.unwrap_or(false),
-        dek.as_ref(),
-    )
-    .map_err(|e| e.user_friendly_message())
+    db.with_reader(|conn| {
+        InternalLinkService::resolve_link_target_with_options_and_key(
+            conn,
+            &target_id,
+            include_hidden.unwrap_or(false),
+            dek.as_ref(),
+        )
+        .map_err(|e| e.user_friendly_message())
+    })?
 }
 
 /// Discovers incoming links / backlinks pointing to the target note ID (Phase 9, Task 14; Phase 12, Task 12).
@@ -956,18 +948,15 @@ pub fn get_backlinks(
     include_hidden: Option<bool>,
 ) -> Result<Vec<BacklinkItem>, String> {
     let dek = get_active_dek(&session)?;
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-
-    InternalLinkService::get_backlinks_with_options_and_key(
-        &conn,
-        &target_note_id,
-        include_hidden.unwrap_or(false),
-        dek.as_ref(),
-    )
-    .map_err(|e| e.user_friendly_message())
+    db.with_reader(|conn| {
+        InternalLinkService::get_backlinks_with_options_and_key(
+            conn,
+            &target_note_id,
+            include_hidden.unwrap_or(false),
+            dek.as_ref(),
+        )
+        .map_err(|e| e.user_friendly_message())
+    })?
 }
 
 /// Flushes committed SQLite WAL pages to disk and checkpoints the database (Phase 13, Task 19).

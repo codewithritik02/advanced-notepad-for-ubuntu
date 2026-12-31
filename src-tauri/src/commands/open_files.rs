@@ -48,11 +48,7 @@ pub fn list_external_documents(
     session: State<'_, CryptoSession>,
 ) -> Result<Vec<ExternalDocument>, String> {
     ensure_unlocked(&session)?;
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-    list_documents(&conn)
+    db.with_reader(list_documents)?
 }
 
 /// Removes a document from the External list. The file on disk is left untouched.
