@@ -48,6 +48,15 @@ export const notesStorage = {
   },
 
   /**
+   * Returns the subset of note IDs that are active and visible without loading or decrypting
+   * note bodies.
+   */
+  async filterVisibleIds(ids: string[], includeHidden: boolean = false): Promise<string[]> {
+    if (!ids || ids.length === 0) return [];
+    return await invoke<string[]>("filter_visible_note_ids", { ids, includeHidden });
+  },
+
+  /**
    * Retrieves aggregate counts of active, favorite, unfiled, trashed, and per-notebook notes without loading full records (Task 9).
    * async getNoteCounts(): Promise<NoteCountsDto>
    */

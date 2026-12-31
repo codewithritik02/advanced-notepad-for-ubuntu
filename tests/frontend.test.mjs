@@ -28310,7 +28310,7 @@ describe("Phase 14 Task 21 — End-to-End Critical User Journeys Tests", () => {
     // Step 5 & 6: Navigation away flushes previous note and loads new note
     assert.ok(editorCode.includes("if (previousId && previousId !== noteId)"));
     assert.ok(editorCode.includes(".update(previousId,"));
-    assert.ok(editorCode.includes("sessionViewCache.set(previousId"));
+    assert.ok(editorCode.includes("setSessionView(previousId"));
   });
 
   it("verifies Workflow B: Notebook creation, note assignment, tag/favorite toggles, and scoped search selection", async () => {
@@ -29360,7 +29360,7 @@ describe("Open with Personal Notepad and the Recent list", () => {
     const app = read("src/app/App.tsx");
     assert.match(app, /useOpenFiles\(isStorageReady && !isAppLocked, handleFilesOpened\)/, "files wait until the app is ready and unlocked");
     assert.match(app, /recentNotes=\{visibleRecentNotes\}/);
-    assert.match(app, /note\s*&&\s*!note\.is_hidden\s*\?\s*entry\s*:\s*null/);
+    assert.match(app, /filterVisibleIds\(internalIds,\s*false\)/);
     assert.match(app, /onOpenRecent=\{handleOpenRecent\}/);
     assert.match(app, /That note no longer exists/);
 

@@ -4,7 +4,7 @@ import { TopBar } from "../components/TopBar/TopBar";
 import { Sidebar, NavItemId } from "../components/Sidebar/Sidebar";
 import { NotesList } from "../features/notes/components/NotesList/NotesList";
 import { NoteListItem, NotesListStatus } from "../features/notes/types";
-import { NoteEditor } from "../features/notes/components/Editor/NoteEditor";
+import { NoteEditor, clearSessionViewCache } from "../features/notes/components/Editor/NoteEditor";
 import { SettingsModal } from "../features/settings/components/SettingsModal/SettingsModal";
 import { useTheme } from "../hooks/useTheme";
 import { useDisplaySettings } from "../hooks/useDisplaySettings";
@@ -236,19 +236,22 @@ export function App() {
     }
 
     setVisibleRecentNotes(recents.recent.filter((entry) => entry.file));
-    void Promise.all(
-      recents.recent.map(async (entry) => {
-        if (entry.file) return entry;
-        try {
-          const note = await storageService.notes.get(entry.id);
-          return note && !note.is_hidden ? entry : null;
-        } catch {
-          return null;
-        }
+    const internalIds = recents.recent.filter((entry) => !entry.file).map((entry) => entry.id);
+    if (internalIds.length === 0) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    void storageService.notes
+      .filterVisibleIds(internalIds, false)
+      .then((visibleIds) => {
+        if (cancelled) return;
+        const allowed = new Set(visibleIds);
+        setVisibleRecentNotes(recents.recent.filter((entry) => entry.file || allowed.has(entry.id)));
       })
-    ).then((entries) => {
-      if (!cancelled) setVisibleRecentNotes(entries.filter((entry) => entry !== null));
-    });
+      .catch(() => {
+        if (!cancelled) setVisibleRecentNotes(recents.recent.filter((entry) => entry.file));
+      });
     return () => {
       cancelled = true;
     };
@@ -305,6 +308,7 @@ export function App() {
     // 5. Clear sensitive in-memory note selection, cached notes, metadata, and image blobs
     activeLoadRequestIdRef.current += 1;
     attachmentImageCache.clear();
+    clearSessionViewCache();
     navigationHistory.clearHistory();
     setSelectedNoteId(null);
     setNotes([]);
@@ -627,16 +631,64 @@ export function App() {
     };
   }, [isStorageReady, isAppLocked]);
 
-  // Load global notebook, section, and tag note counts
+  const notesRef = useRef<Note[]>(notes);
+  useEffect(() => {
+    notesRef.current = notes;
+  }, [notes]);
+
+  const searchResultsRef = useRef(searchResults);
+  useEffect(() => {
+    searchResultsRef.current = searchResults;
+  }, [searchResults]);
+
+  const refreshTagsForNoteIds = useCallback(
+    async (noteIds: string[], replace: boolean = false) => {
+      if (!isStorageReady || isAppLocked) return;
+      const uniqueIds = Array.from(new Set(noteIds.filter(Boolean)));
+      if (uniqueIds.length === 0) {
+        if (replace) setNoteTagsMap({});
+        return;
+      }
+      try {
+        const fetched = await storageService.tags.getTagsForNotes(uniqueIds);
+        setNoteTagsMap((prev) => {
+          if (replace) return fetched;
+          const next = { ...prev };
+          for (const id of uniqueIds) {
+            if (fetched[id]?.length) next[id] = fetched[id];
+            else delete next[id];
+          }
+          return next;
+        });
+      } catch {
+        // Non-fatal for card tag badges
+      }
+    },
+    [isStorageReady, isAppLocked]
+  );
+
+  // Load tags for search result cards only when search returns results
+  useEffect(() => {
+    if (!isStorageReady || isAppLocked || !isSearchActive || searchResults.length === 0) return;
+    void refreshTagsForNoteIds(
+      searchResults.map((result) => result.noteId),
+      false
+    );
+  }, [isStorageReady, isAppLocked, isSearchActive, searchResults, refreshTagsForNoteIds]);
+
+  // Load global notebook, section, and tag note counts (tags loaded only for visible notes)
   const refreshNoteCounts = useCallback(async () => {
     if (!isStorageReady || isAppLocked) return;
     try {
-      const [noteCounts, countsByTag, tagsMap] = await Promise.all([
+      const visibleIds = [
+        ...notesRef.current.map((n) => n.id),
+        ...searchResultsRef.current.map((r) => r.noteId),
+      ];
+      const [noteCounts, countsByTag] = await Promise.all([
         display.showHiddenNotes
           ? storageService.notes.getNoteCounts(true)
           : storageService.notes.getNoteCounts(),
         storageService.tags.getTagNoteCounts(display.showHiddenNotes),
-        storageService.tags.getAllNotesTags(display.showHiddenNotes),
       ]);
       const counts: Record<string, number> = {
         "all-notes": noteCounts.total,
@@ -648,11 +700,11 @@ export function App() {
 
       setNoteCounts(counts);
       setTagCounts(countsByTag);
-      setNoteTagsMap(tagsMap);
+      await refreshTagsForNoteIds(visibleIds, false);
     } catch {
       // Non-fatal for badge counters
     }
-  }, [isStorageReady, isAppLocked, display.showHiddenNotes]);
+  }, [isStorageReady, isAppLocked, display.showHiddenNotes, refreshTagsForNoteIds]);
 
   const handleRenameTag = useCallback(
     async (id: string, newName: string) => {
@@ -722,6 +774,10 @@ export function App() {
         setNotes(fetchedNotes);
         notePageContextRef.current = context;
         setHasMoreNotes(fetchedNotes.length === DEFAULT_PAGE_SIZE);
+        void refreshTagsForNoteIds(
+          fetchedNotes.map((n) => n.id),
+          true
+        );
 
         // Nothing is opened automatically: only a note the user already had open stays open
         setSelectedNoteId((prev) =>
@@ -737,7 +793,7 @@ export function App() {
         setStatus("error");
       }
     },
-    [activeNavId, selectedNotebookId, selectedTagId, isStorageReady, isAppLocked, display.showHiddenNotes]
+    [activeNavId, selectedNotebookId, selectedTagId, isStorageReady, isAppLocked, display.showHiddenNotes, refreshTagsForNoteIds]
   );
 
   const loadMoreNotes = useCallback(async () => {
@@ -754,6 +810,10 @@ export function App() {
         return [...current, ...page.filter((note) => !existingIds.has(note.id))];
       });
       setHasMoreNotes(page.length === DEFAULT_PAGE_SIZE);
+      void refreshTagsForNoteIds(
+        page.map((note) => note.id),
+        false
+      );
     } catch (err) {
       if (activeLoadRequestIdRef.current === requestId) {
         setErrorMessage(
@@ -764,7 +824,7 @@ export function App() {
     } finally {
       setIsLoadingMoreNotes(false);
     }
-  }, [hasMoreNotes, isLoadingMoreNotes, isSearchActive, notes.length]);
+  }, [hasMoreNotes, isLoadingMoreNotes, isSearchActive, notes.length, refreshTagsForNoteIds]);
 
   useEffect(() => {
     if (isStorageReady && !isAppLocked) {

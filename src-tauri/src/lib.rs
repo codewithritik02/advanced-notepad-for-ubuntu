@@ -97,6 +97,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_storage_info,
+            commands::filter_visible_note_ids,
             commands::get_note_counts,
             commands::list_notes,
             commands::get_note,

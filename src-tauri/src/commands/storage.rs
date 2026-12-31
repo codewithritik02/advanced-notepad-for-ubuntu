@@ -46,6 +46,19 @@ pub fn get_storage_info(paths: State<'_, StoragePaths>) -> Result<StorageInfo, S
 }
 
 #[tauri::command]
+pub fn filter_visible_note_ids(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    ids: Vec<String>,
+    include_hidden: Option<bool>,
+) -> Result<Vec<String>, String> {
+    let _dek = get_active_dek(&session)?;
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    NoteRepository::filter_visible_ids(&conn, &ids, include_hidden.unwrap_or(false))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn get_note_counts(
     db: State<'_, Database>,
     session: State<'_, CryptoSession>,

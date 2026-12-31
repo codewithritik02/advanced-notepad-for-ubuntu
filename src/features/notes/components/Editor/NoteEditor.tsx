@@ -225,8 +225,33 @@ interface NoteSessionViewState {
   scrollTop: number;
 }
 
-// Session-level memory for preserving cursor position and scroll position per note during the application session
+// Session-level bounded LRU memory for preserving cursor and scroll position per note.
+const MAX_SESSION_VIEW_CACHE_ENTRIES = 200;
 const sessionViewCache = new Map<string, NoteSessionViewState>();
+
+function getSessionView(noteId: string): NoteSessionViewState | undefined {
+  const existing = sessionViewCache.get(noteId);
+  if (!existing) return undefined;
+  // Refresh insertion order for LRU eviction.
+  sessionViewCache.delete(noteId);
+  sessionViewCache.set(noteId, existing);
+  return existing;
+}
+
+function setSessionView(noteId: string, state: NoteSessionViewState): void {
+  if (sessionViewCache.has(noteId)) {
+    sessionViewCache.delete(noteId);
+  } else if (sessionViewCache.size >= MAX_SESSION_VIEW_CACHE_ENTRIES) {
+    const oldestKey = sessionViewCache.keys().next().value;
+    if (oldestKey !== undefined) sessionViewCache.delete(oldestKey);
+  }
+  sessionViewCache.set(noteId, state);
+}
+
+/** Clears cached cursor/scroll entries (called when locking the application). */
+export function clearSessionViewCache(): void {
+  sessionViewCache.clear();
+}
 
 /**
  * Fast zero-allocation word counter for responsive performance with large notes (up to 1MB+).
@@ -459,7 +484,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
       // Restore session cursor and scroll position if returning to a note during this session
       requestAnimationFrame(() => {
-        const savedView = sessionViewCache.get(id);
+        const savedView = getSessionView(id);
         if (savedView) {
           if (scrollAreaRef.current) {
             scrollAreaRef.current.scrollTop = savedView.scrollTop;
@@ -548,7 +573,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     if (previousId && previousId !== noteId) {
       // Preserve cursor and scroll position for previous note in session memory
       if (contentRef.current || scrollAreaRef.current) {
-        sessionViewCache.set(previousId, {
+        setSessionView(previousId, {
           cursorStart: contentRef.current?.selectionStart ?? 0,
           cursorEnd: contentRef.current?.selectionEnd ?? 0,
           scrollTop: scrollAreaRef.current?.scrollTop ?? 0,
@@ -712,7 +737,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
       // Cache cursor and scroll position for this note
       if (noteId && (contentRef.current || scrollAreaRef.current)) {
-        sessionViewCache.set(noteId, {
+        setSessionView(noteId, {
           cursorStart: contentRef.current?.selectionStart ?? 0,
           cursorEnd: contentRef.current?.selectionEnd ?? 0,
           scrollTop: scrollAreaRef.current?.scrollTop ?? 0,
@@ -1104,8 +1129,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       setActiveFormats((prev) => (JSON.stringify(prev) === JSON.stringify(detected) ? prev : detected));
     }
     if (noteId && contentRef.current) {
-      const existing = sessionViewCache.get(noteId) || { cursorStart: 0, cursorEnd: 0, scrollTop: 0 };
-      sessionViewCache.set(noteId, {
+      const existing = getSessionView(noteId) || { cursorStart: 0, cursorEnd: 0, scrollTop: 0 };
+      setSessionView(noteId, {
         ...existing,
         cursorStart: contentRef.current.selectionStart,
         cursorEnd: contentRef.current.selectionEnd,
@@ -1115,8 +1140,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   const handleScroll = useCallback(() => {
     if (noteId && scrollAreaRef.current) {
-      const existing = sessionViewCache.get(noteId) || { cursorStart: 0, cursorEnd: 0, scrollTop: 0 };
-      sessionViewCache.set(noteId, {
+      const existing = getSessionView(noteId) || { cursorStart: 0, cursorEnd: 0, scrollTop: 0 };
+      setSessionView(noteId, {
         ...existing,
         scrollTop: scrollAreaRef.current.scrollTop,
       });
@@ -1281,7 +1306,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     const text = latestDataRef.current.content;
     const length = text.length;
     const textarea = contentRef.current;
-    const cached = noteId ? sessionViewCache.get(noteId) : undefined;
+    const cached = noteId ? getSessionView(noteId) : undefined;
     const hasCursor =
       Boolean(textarea) && (cursorTouchedRef.current || (cached?.cursorStart ?? 0) > 0);
     if (textarea && hasCursor) {

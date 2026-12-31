@@ -414,3 +414,67 @@ fn test_hidden_internal_link_targets_and_backlinks_follow_visibility_setting() {
     assert_eq!(all_backlinks.len(), 1);
     assert_eq!(all_backlinks[0].source_note_id, source.id);
 }
+
+#[test]
+fn test_filter_visible_ids_respects_hidden_and_deleted_and_order() {
+    let test_db = TestDatabase::new();
+    let conn = test_db.connection();
+
+    let visible_a = NoteRepository::create(
+        conn,
+        CreateNoteDto {
+            title: Some("Visible A".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("create visible A");
+    let hidden = NoteRepository::create(
+        conn,
+        CreateNoteDto {
+            title: Some("Hidden".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("create hidden");
+    NoteRepository::set_hidden(conn, &hidden.id, true).expect("hide note");
+
+    let trashed = NoteRepository::create(
+        conn,
+        CreateNoteDto {
+            title: Some("Trashed".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("create trashed");
+    NoteRepository::soft_delete(conn, &trashed.id).expect("trash note");
+
+    let visible_b = NoteRepository::create(
+        conn,
+        CreateNoteDto {
+            title: Some("Visible B".to_string()),
+            ..Default::default()
+        },
+    )
+    .expect("create visible B");
+
+    let input = vec![
+        visible_b.id.clone(),
+        "missing-id".to_string(),
+        hidden.id.clone(),
+        trashed.id.clone(),
+        visible_a.id.clone(),
+    ];
+
+    let without_hidden = NoteRepository::filter_visible_ids(conn, &input, false).unwrap();
+    assert_eq!(without_hidden, vec![visible_b.id.clone(), visible_a.id.clone()]);
+
+    let with_hidden = NoteRepository::filter_visible_ids(conn, &input, true).unwrap();
+    assert_eq!(
+        with_hidden,
+        vec![visible_b.id.clone(), hidden.id.clone(), visible_a.id.clone()]
+    );
+
+    assert!(NoteRepository::filter_visible_ids(conn, &[], false)
+        .unwrap()
+        .is_empty());
+}

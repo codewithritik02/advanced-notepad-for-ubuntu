@@ -15,56 +15,89 @@ impl NotebookRepository {
         })
     }
 
-    pub fn get_depth(conn: &Connection, id: &str) -> Result<usize, StorageError> {
-        let mut depth = 1usize;
-        let mut curr = Self::get_by_id(conn, id)?.and_then(|nb| nb.parent_id);
-        let mut visited = std::collections::HashSet::new();
-        visited.insert(id.to_string());
-
-        while let Some(ancestor_id) = curr {
-            if visited.contains(&ancestor_id) {
-                break; // Cycle protection
+    fn load_parent_and_children_maps(
+        conn: &Connection,
+    ) -> Result<
+        (
+            std::collections::HashMap<String, Notebook>,
+            std::collections::HashMap<String, Vec<String>>,
+        ),
+        StorageError,
+    > {
+        let all = Self::list(conn)?;
+        let mut by_id = std::collections::HashMap::with_capacity(all.len());
+        let mut children: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        for nb in all {
+            if let Some(ref pid) = nb.parent_id {
+                children.entry(pid.clone()).or_default().push(nb.id.clone());
             }
-            visited.insert(ancestor_id.clone());
-            depth += 1;
-            if let Some(anc) = Self::get_by_id(conn, &ancestor_id)? {
-                curr = anc.parent_id;
-            } else {
-                break;
-            }
+            by_id.insert(nb.id.clone(), nb);
         }
-        Ok(depth)
+        Ok((by_id, children))
     }
 
-    fn subtree_height(conn: &Connection, id: &str) -> Result<usize, StorageError> {
-        let mut max_child_height = 0usize;
-        let mut stmt = conn.prepare("SELECT id FROM notebooks WHERE parent_id = ?1")?;
-        let child_ids = stmt
-            .query_map(params![id], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
+    fn depth_in_map(
+        by_id: &std::collections::HashMap<String, Notebook>,
+        id: &str,
+    ) -> usize {
+        let mut depth = 1usize;
+        let mut curr = by_id.get(id).and_then(|nb| nb.parent_id.as_deref());
+        let mut visited = std::collections::HashSet::new();
+        visited.insert(id);
 
-        for child_id in child_ids {
-            let h = Self::subtree_height(conn, &child_id)?;
-            if h > max_child_height {
-                max_child_height = h;
+        while let Some(ancestor_id) = curr {
+            if !visited.insert(ancestor_id) {
+                break; // Cycle protection
+            }
+            depth += 1;
+            curr = by_id
+                .get(ancestor_id)
+                .and_then(|anc| anc.parent_id.as_deref());
+        }
+        depth
+    }
+
+    fn subtree_height_in_map(
+        children: &std::collections::HashMap<String, Vec<String>>,
+        id: &str,
+        visited: &mut std::collections::HashSet<String>,
+    ) -> usize {
+        if !visited.insert(id.to_string()) {
+            return 0; // Cycle protection
+        }
+        let mut max_child_height = 0usize;
+        if let Some(child_ids) = children.get(id) {
+            for child_id in child_ids {
+                let h = Self::subtree_height_in_map(children, child_id, visited);
+                if h > max_child_height {
+                    max_child_height = h;
+                }
             }
         }
-        Ok(1 + max_child_height)
+        visited.remove(id);
+        1 + max_child_height
+    }
+
+    pub fn get_depth(conn: &Connection, id: &str) -> Result<usize, StorageError> {
+        let (by_id, _) = Self::load_parent_and_children_maps(conn)?;
+        Ok(Self::depth_in_map(&by_id, id))
     }
 
     pub fn create(conn: &Connection, dto: CreateNotebookDto) -> Result<Notebook, StorageError> {
         let name = dto.name.trim();
         crate::storage::limits::validate_notebook_name(name)?;
 
-        // Validate parent_id exists and check nesting depth if specified
+        // Validate parent_id exists and check nesting depth in a single query
         if let Some(ref pid) = dto.parent_id {
-            if Self::get_by_id(conn, pid)?.is_none() {
+            let (by_id, _) = Self::load_parent_and_children_maps(conn)?;
+            if !by_id.contains_key(pid.as_str()) {
                 return Err(StorageError::InvalidHierarchy(format!(
                     "Parent notebook with ID '{pid}' does not exist"
                 )));
             }
 
-            let parent_depth = Self::get_depth(conn, pid)?;
+            let parent_depth = Self::depth_in_map(&by_id, pid);
             if parent_depth >= crate::storage::limits::MAX_NOTEBOOK_NESTING_DEPTH {
                 return Err(StorageError::InvalidHierarchy(format!(
                     "Cannot create sub-notebook: maximum nesting depth of {} levels exceeded",
@@ -158,7 +191,10 @@ impl NotebookRepository {
         id: &str,
         new_parent_id: Option<&str>,
     ) -> Result<Notebook, StorageError> {
-        let existing = Self::get_by_id(conn, id)?
+        let (by_id, children) = Self::load_parent_and_children_maps(conn)?;
+        let existing = by_id
+            .get(id)
+            .cloned()
             .ok_or_else(|| StorageError::NotFound(format!("Notebook with id '{id}' not found")))?;
 
         if let Some(target_parent_id) = new_parent_id {
@@ -168,14 +204,14 @@ impl NotebookRepository {
                 ));
             }
 
-            if Self::get_by_id(conn, target_parent_id)?.is_none() {
+            if !by_id.contains_key(target_parent_id) {
                 return Err(StorageError::InvalidHierarchy(format!(
                     "Target parent notebook with ID '{target_parent_id}' does not exist"
                 )));
             }
 
-            // Cycle detection: traverse ancestors of target_parent_id
-            let mut curr = Some(target_parent_id.to_string());
+            // Cycle detection in memory: traverse ancestors of target_parent_id
+            let mut curr = Some(target_parent_id);
             let mut visited = std::collections::HashSet::new();
             while let Some(cid) = curr {
                 if cid == id {
@@ -184,20 +220,16 @@ impl NotebookRepository {
                             .to_string(),
                     ));
                 }
-                if visited.contains(&cid) {
+                if !visited.insert(cid) {
                     break;
                 }
-                visited.insert(cid.clone());
-                if let Some(parent_nb) = Self::get_by_id(conn, &cid)? {
-                    curr = parent_nb.parent_id;
-                } else {
-                    break;
-                }
+                curr = by_id.get(cid).and_then(|nb| nb.parent_id.as_deref());
             }
 
             // Depth validation: parent_depth + subtree_height <= MAX_NOTEBOOK_NESTING_DEPTH
-            let parent_depth = Self::get_depth(conn, target_parent_id)?;
-            let height = Self::subtree_height(conn, id)?;
+            let parent_depth = Self::depth_in_map(&by_id, target_parent_id);
+            let mut height_visited = std::collections::HashSet::new();
+            let height = Self::subtree_height_in_map(&children, id, &mut height_visited);
             if parent_depth + height > crate::storage::limits::MAX_NOTEBOOK_NESTING_DEPTH {
                 return Err(StorageError::InvalidHierarchy(format!(
                     "Moving this notebook would exceed the maximum nesting depth of {} levels",
@@ -253,19 +285,18 @@ impl NotebookRepository {
     /// Reconstructs the human-readable hierarchy path (e.g. "Work / Projects") for a notebook.
     /// Traverses parent references up to the root, defending against cycles.
     pub fn get_hierarchy_path(conn: &Connection, id: &str) -> Result<String, StorageError> {
+        let (by_id, _) = Self::load_parent_and_children_maps(conn)?;
         let mut segments = Vec::new();
-        let mut current_id = Some(id.to_string());
+        let mut current_id = Some(id);
         let mut visited = std::collections::HashSet::new();
 
         while let Some(cid) = current_id {
-            if visited.contains(&cid) {
+            if !visited.insert(cid) {
                 break; // Defensive cycle prevention
             }
-            visited.insert(cid.clone());
-
-            if let Some(nb) = Self::get_by_id(conn, &cid)? {
-                segments.push(nb.name);
-                current_id = nb.parent_id;
+            if let Some(nb) = by_id.get(cid) {
+                segments.push(nb.name.as_str());
+                current_id = nb.parent_id.as_deref();
             } else {
                 break;
             }

@@ -440,6 +440,46 @@ impl NoteRepository {
         Ok(count.max(0) as usize)
     }
 
+    /// Returns the subset of `ids` that correspond to active (non-deleted) notes, respecting
+    /// `include_hidden`, without fetching or decrypting note titles or bodies.
+    pub fn filter_visible_ids(
+        conn: &Connection,
+        ids: &[String],
+        include_hidden: bool,
+    ) -> Result<Vec<String>, StorageError> {
+        const CHUNK_SIZE: usize = 500;
+        let mut visible = std::collections::HashSet::new();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        for chunk in ids.chunks(CHUNK_SIZE) {
+            let placeholders: Vec<String> = (1..=chunk.len()).map(|i| format!("?{i}")).collect();
+            let mut sql = format!(
+                "SELECT id FROM notes WHERE is_deleted = 0 AND id IN ({})",
+                placeholders.join(", ")
+            );
+            if !include_hidden {
+                sql.push_str(" AND is_hidden = 0");
+            }
+            let mut stmt = conn.prepare(&sql)?;
+            let params: Vec<&dyn rusqlite::ToSql> =
+                chunk.iter().map(|id| id as &dyn rusqlite::ToSql).collect();
+            let rows = stmt.query_map(rusqlite::params_from_iter(params), |row| {
+                row.get::<_, String>(0)
+            })?;
+            for id in rows {
+                visible.insert(id?);
+            }
+        }
+
+        Ok(ids
+            .iter()
+            .filter(|id| visible.contains(id.as_str()))
+            .cloned()
+            .collect())
+    }
+
     /// Counts active (non-deleted) notes (Phase 8, Task 4).
     pub fn count_active(conn: &Connection) -> Result<usize, StorageError> {
         let mut stmt = conn.prepare("SELECT COUNT(1) FROM notes WHERE is_deleted = 0")?;
