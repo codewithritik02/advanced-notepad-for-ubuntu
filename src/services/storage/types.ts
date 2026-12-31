@@ -19,6 +19,7 @@ export function getNoteLifecycle(note: { is_deleted: boolean }): NoteLifecycle {
 export interface Note {
   id: string;
   title: string;
+  description?: string;
   content: string;
   format: NoteFormat | string;
   notebook_id: string | null;
@@ -107,6 +108,7 @@ export interface ListNotesOptions {
 
 export interface CreateNoteInput {
   title?: string;
+  description?: string;
   content?: string;
   format?: "txt" | "md";
   notebook_id?: string | null;
@@ -116,6 +118,7 @@ export interface CreateNoteInput {
 
 export interface UpdateNoteInput {
   title?: string;
+  description?: string;
   content?: string;
   format?: "txt" | "md";
   notebook_id?: string | null;

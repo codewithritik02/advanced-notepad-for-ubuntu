@@ -4,7 +4,7 @@ import { storageService, Tag } from "../../../../services/storage";
 import { TagPicker } from "../../../tags";
 import { AttachmentList, InsertImagePanel, useAttachments } from "../../../attachments";
 import type { Attachment } from "../../../../services/storage/types";
-import { validateNoteContent } from "../../../../services/storage/limits";
+import { countWords, validateNoteContent } from "../../../../services/storage/limits";
 import { NoteMetadataPanel } from "./NoteMetadataPanel";
 import { NotePickerModal } from "../NotePicker";
 import { insertInternalLinkIntoContent, parseInternalLinks } from "../../../../utils/linkParser";
@@ -234,25 +234,6 @@ function setSessionView(noteId: string, state: NoteSessionViewState): void {
 /** Clears cached cursor/scroll entries (called when locking the application). */
 export function clearSessionViewCache(): void {
   sessionViewCache.clear();
-}
-
-/**
- * Fast zero-allocation word counter for responsive performance with large notes (up to 1MB+).
- */
-function countWords(text: string): number {
-  let count = 0;
-  let inWord = false;
-  const len = text.length;
-  for (let i = 0; i < len; i++) {
-    const code = text.charCodeAt(i);
-    if (code <= 32 || code === 160) {
-      inWord = false;
-    } else if (!inWord) {
-      inWord = true;
-      count++;
-    }
-  }
-  return count;
 }
 
 const TAG_DIM_MAX_CHARS = 150_000;

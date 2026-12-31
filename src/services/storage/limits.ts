@@ -12,6 +12,9 @@ export const MAX_NOTE_CONTENT_BYTES = 10 * 1024 * 1024;
 /** Maximum note title length in Unicode characters: 500 characters. */
 export const MAX_NOTE_TITLE_CHARS = 500;
 
+/** Maximum note description length in words: 500 words. */
+export const MAX_NOTE_DESCRIPTION_WORDS = 500;
+
 /** Maximum tag name length in characters: 100 characters. */
 export const MAX_TAG_NAME_CHARS = 100;
 
@@ -74,6 +77,39 @@ export function validateNoteTitle(title?: string | null): string | null {
   const count = Array.from(title).length;
   if (count > MAX_NOTE_TITLE_CHARS) {
     return `Note title exceeds the maximum allowed limit of ${MAX_NOTE_TITLE_CHARS} characters (received ${count}).`;
+  }
+  return null;
+}
+
+/**
+ * Fast zero-allocation word counter (matches backend whitespace splitting for ASCII/NBSP).
+ * Used for both note length stats and note description limit validation.
+ */
+export function countWords(text: string): number {
+  let count = 0;
+  let inWord = false;
+  const len = text.length;
+  for (let i = 0; i < len; i++) {
+    const code = text.charCodeAt(i);
+    if (code <= 32 || code === 160) {
+      inWord = false;
+    } else if (!inWord) {
+      inWord = true;
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Validates note description word count on the frontend.
+ * Returns null if valid, or an actionable error message if invalid.
+ */
+export function validateNoteDescription(description?: string | null): string | null {
+  if (!description) return null;
+  const words = countWords(description);
+  if (words > MAX_NOTE_DESCRIPTION_WORDS) {
+    return `Note description exceeds the maximum allowed limit of ${MAX_NOTE_DESCRIPTION_WORDS} words (received ${words}).`;
   }
   return null;
 }
