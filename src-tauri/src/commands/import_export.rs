@@ -54,7 +54,7 @@ pub async fn execute_import(
         let dek = get_active_dek(&session)?;
         let mut conn = state.conn.lock().map_err(|e| e.to_string())?;
         let emit_handle = app.clone();
-        ImportExportService::execute_import_with_progress_and_key(
+        let summary = ImportExportService::execute_import_with_progress_and_key(
             &mut conn,
             request,
             dek.as_ref(),
@@ -62,7 +62,10 @@ pub async fn execute_import(
                 let _ = emit_handle.emit("import-progress", prog);
             },
         )
-        .map_err(|e| e.user_friendly_message())
+        .map_err(|e| e.user_friendly_message())?;
+        app.state::<crate::storage::crypto::EncryptedSearchCache>()
+            .clear();
+        Ok(summary)
     })
     .await
     .map_err(|e| format!("Import task failed: {e}"))?

@@ -252,6 +252,8 @@ pub async fn execute_restore(
         );
         // Always reopen the reader handle whether restore succeeded or rolled back.
         state.reopen_reader();
+        app.state::<crate::storage::crypto::EncryptedSearchCache>()
+            .clear();
         let res = restore_result.map_err(|e| e.user_friendly_message())?;
 
         // Phase 12, Task 19: Immediately refresh crypto session state from the restored database
@@ -269,10 +271,12 @@ pub fn check_and_recover_interrupted_restore(
     state: State<'_, Database>,
     paths: State<'_, StoragePaths>,
     session: State<'_, crate::storage::crypto::CryptoSession>,
+    search_cache: State<'_, crate::storage::crypto::EncryptedSearchCache>,
 ) -> Result<Option<String>, String> {
     let msg =
         RestoreService::recover_if_interrupted(&paths).map_err(|e| e.user_friendly_message())?;
     if msg.is_some() {
+        search_cache.clear();
         if let Ok(conn) = state.conn.lock() {
             let _ = session.refresh_from_database(&conn, &paths);
         }

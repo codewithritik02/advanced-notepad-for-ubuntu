@@ -33,6 +33,7 @@ pub fn run() {
             let data_root = initialized.paths.root.clone();
             app.manage(initialized.paths);
             app.manage(initialized.crypto_session);
+            app.manage(storage::crypto::EncryptedSearchCache::new());
             // Files opened last time stay only if they were pinned
             if let Ok(conn) = initialized.database.conn.lock() {
                 open_files::prune_unpinned_external(&conn);

@@ -160,6 +160,12 @@ CREATE TABLE IF NOT EXISTS external_documents (
 );
 "#;
 
+/// SQL DDL for encrypted-friendly stored note previews and char counts (Migration 007)
+pub const MIGRATION_007_NOTE_PREVIEWS_SQL: &str = r#"
+ALTER TABLE notes ADD COLUMN preview TEXT;
+ALTER TABLE notes ADD COLUMN content_chars INTEGER NOT NULL DEFAULT 0;
+"#;
+
 /// SQL DDL for Note listing and ordering optimization (Phase 13, Task 9)
 pub const NOTE_LIST_INDEXES_SQL: &str = r#"
 -- 1. Covering index for active notes listing and sorting

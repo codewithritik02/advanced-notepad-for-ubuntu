@@ -59,6 +59,7 @@ fn fresh_database_has_the_complete_schema_constraints_indexes_and_metadata() {
         "tags",
         "note_tags",
         "attachments",
+        "external_documents",
         "settings",
         "notes_fts",
     ] {
@@ -71,6 +72,8 @@ fn fresh_database_has_the_complete_schema_constraints_indexes_and_metadata() {
             "id",
             "title",
             "content",
+            "preview",
+            "content_chars",
             "format",
             "notebook_id",
             "created_at",

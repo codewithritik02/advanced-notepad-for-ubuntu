@@ -132,6 +132,14 @@ impl MigrationService {
             .filter_map(|res| res.ok())
             .collect();
 
+        let has_preview_col: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('notes') WHERE name = 'preview')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+
         let mut count = 0;
         for (id, plain_title, plain_content) in note_rows {
             let enc_title = if is_encrypted_string(&plain_title) {
@@ -141,20 +149,51 @@ impl MigrationService {
                 encrypt_string(&plain_title, dek, aad.as_bytes())?
             };
 
-            let enc_content = if is_encrypted_string(&plain_content) {
-                plain_content
+            let (enc_content, enc_preview, content_chars) = if is_encrypted_string(&plain_content) {
+                (plain_content, None, 0i64)
             } else {
                 let aad = format!("notes:{id}:content");
-                encrypt_string(&plain_content, dek, aad.as_bytes())?
+                let c = encrypt_string(&plain_content, dek, aad.as_bytes())?;
+                let (p, chars) =
+                    crate::storage::repositories::notes::compute_stored_preview(&plain_content);
+                let p_aad = format!("notes:{id}:preview");
+                let ep = encrypt_string(&p, dek, p_aad.as_bytes())?;
+                (c, Some(ep), chars)
             };
 
-            conn.execute(
-                "UPDATE notes SET title = ?1, content = ?2 WHERE id = ?3",
-                params![enc_title, enc_content, id],
-            )
-            .map_err(|e| {
-                CryptoError::MigrationError(format!("Failed to update encrypted note {id}: {e}"))
-            })?;
+            if has_preview_col {
+                if let Some(ep) = enc_preview {
+                    conn.execute(
+                        "UPDATE notes SET title = ?1, content = ?2, preview = ?3, content_chars = ?4 WHERE id = ?5",
+                        params![enc_title, enc_content, ep, content_chars, id],
+                    )
+                    .map_err(|e| {
+                        CryptoError::MigrationError(format!(
+                            "Failed to update encrypted note {id}: {e}"
+                        ))
+                    })?;
+                } else {
+                    conn.execute(
+                        "UPDATE notes SET title = ?1, content = ?2 WHERE id = ?3",
+                        params![enc_title, enc_content, id],
+                    )
+                    .map_err(|e| {
+                        CryptoError::MigrationError(format!(
+                            "Failed to update encrypted note {id}: {e}"
+                        ))
+                    })?;
+                }
+            } else {
+                conn.execute(
+                    "UPDATE notes SET title = ?1, content = ?2 WHERE id = ?3",
+                    params![enc_title, enc_content, id],
+                )
+                .map_err(|e| {
+                    CryptoError::MigrationError(format!(
+                        "Failed to update encrypted note {id}: {e}"
+                    ))
+                })?;
+            }
 
             count += 1;
         }
@@ -629,6 +668,14 @@ impl MigrationService {
             .filter_map(|res| res.ok())
             .collect();
 
+        let has_preview_col: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('notes') WHERE name = 'preview')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+
         let mut count = 0;
         for (id, enc_title, enc_content) in note_rows {
             let plain_title = if is_encrypted_string(&enc_title) {
@@ -645,13 +692,25 @@ impl MigrationService {
                 enc_content
             };
 
-            conn.execute(
-                "UPDATE notes SET title = ?1, content = ?2 WHERE id = ?3",
-                params![plain_title, plain_content, id],
-            )
-            .map_err(|e| {
-                CryptoError::MigrationError(format!("Failed to update decrypted note {id}: {e}"))
-            })?;
+            if has_preview_col {
+                let (plain_preview, content_chars) =
+                    crate::storage::repositories::notes::compute_stored_preview(&plain_content);
+                conn.execute(
+                    "UPDATE notes SET title = ?1, content = ?2, preview = ?3, content_chars = ?4 WHERE id = ?5",
+                    params![plain_title, plain_content, plain_preview, content_chars, id],
+                )
+                .map_err(|e| {
+                    CryptoError::MigrationError(format!("Failed to update decrypted note {id}: {e}"))
+                })?;
+            } else {
+                conn.execute(
+                    "UPDATE notes SET title = ?1, content = ?2 WHERE id = ?3",
+                    params![plain_title, plain_content, id],
+                )
+                .map_err(|e| {
+                    CryptoError::MigrationError(format!("Failed to update decrypted note {id}: {e}"))
+                })?;
+            }
 
             count += 1;
         }

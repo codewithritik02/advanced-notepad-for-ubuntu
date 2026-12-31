@@ -483,6 +483,11 @@ impl InternalLinkService {
         Ok(backlinks)
     }
 
+    /// Public wrapper around `extract_snippet` for reuse by the encrypted search cache.
+    pub fn extract_snippet_pub(content: &str, start_idx: usize, end_idx: usize) -> String {
+        Self::extract_snippet(content, start_idx, end_idx)
+    }
+
     /// Extracts a safe snippet of text around a link for backlink preview without allocating
     /// a `Vec` over the entire note content.
     fn extract_snippet(content: &str, start_idx: usize, end_idx: usize) -> String {

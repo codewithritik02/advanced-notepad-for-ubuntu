@@ -5,6 +5,19 @@ use crate::storage::models::{
 };
 use rusqlite::{params, Connection, Row};
 
+/// Maximum number of Unicode characters stored in the dedicated `notes.preview` column.
+pub const STORED_PREVIEW_CHARS: usize = 300;
+
+/// Computes the stored list preview (up to `STORED_PREVIEW_CHARS`) and total character count.
+pub fn compute_stored_preview(content: &str) -> (String, i64) {
+    let char_count = content.chars().count();
+    let preview = match content.char_indices().nth(STORED_PREVIEW_CHARS) {
+        Some((byte_idx, _)) => content[..byte_idx].to_string(),
+        None => content.to_string(),
+    };
+    (preview, char_count as i64)
+}
+
 /// Truncates a string in place to at most `max_chars` Unicode scalar values in O(max_chars) time.
 fn truncate_chars_in_place(value: &mut String, max_chars: usize) {
     if let Some((byte_idx, _)) = value.char_indices().nth(max_chars) {
@@ -60,6 +73,52 @@ impl NoteRepository {
         }
     }
 
+    /// Maps a row selected with `preview` + conditional `fallback_content` so SQLite never loads
+    /// multi-MB encrypted `content` blobs when a stored preview exists.
+    fn map_preview_row_with_key(
+        row: &Row,
+        dek: Option<&SecretBytes>,
+        max_len: usize,
+    ) -> Result<Note, StorageError> {
+        let id: String = row.get(0)?;
+        let raw_title: String = row.get(1)?;
+        let raw_preview: Option<String> = row.get(2)?;
+        let format: String = row.get(3)?;
+        let notebook_id: Option<String> = row.get(4)?;
+        let created_at: String = row.get(5)?;
+        let modified_at: String = row.get(6)?;
+        let is_fav_int: i32 = row.get(7)?;
+        let is_pin_int: i32 = row.get(8)?;
+        let is_del_int: i32 = row.get(9)?;
+        let deleted_at: Option<String> = row.get(10)?;
+        let is_hidden_int: i32 = row.get(11).unwrap_or(0);
+        let raw_fallback: Option<String> = row.get(12)?;
+
+        let title = Self::decrypt_field_if_encrypted(&raw_title, &id, "title", dek)?;
+        let mut content = if let Some(preview) = raw_preview {
+            Self::decrypt_field_if_encrypted(&preview, &id, "preview", dek)?
+        } else {
+            let fallback = raw_fallback.unwrap_or_default();
+            Self::decrypt_field_if_encrypted(&fallback, &id, "content", dek)?
+        };
+        truncate_chars_in_place(&mut content, max_len);
+
+        Ok(Note {
+            id,
+            title,
+            content,
+            format,
+            notebook_id,
+            created_at,
+            modified_at,
+            is_favorite: is_fav_int != 0,
+            is_pinned: is_pin_int != 0,
+            is_deleted: is_del_int != 0,
+            deleted_at,
+            is_hidden: is_hidden_int != 0,
+        })
+    }
+
     fn map_row_with_key(row: &Row, dek: Option<&SecretBytes>) -> Result<Note, StorageError> {
         let id: String = row.get(0)?;
         let raw_title: String = row.get(1)?;
@@ -112,18 +171,22 @@ impl NoteRepository {
         let is_favorite = dto.is_favorite.unwrap_or(false);
         let is_pinned = dto.is_pinned.unwrap_or(false);
 
+        let (plain_preview, content_chars) = compute_stored_preview(&content);
         let stored_title = Self::encrypt_field_if_needed(&title, &id, "title", dek)?;
         let stored_content = Self::encrypt_field_if_needed(&content, &id, "content", dek)?;
+        let stored_preview = Self::encrypt_field_if_needed(&plain_preview, &id, "preview", dek)?;
 
         conn.execute(
             "INSERT INTO notes (
-                id, title, content, format, notebook_id, created_at, modified_at,
+                id, title, content, preview, content_chars, format, notebook_id, created_at, modified_at,
                 is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, NULL, 0)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, NULL, 0)",
             params![
                 id,
                 stored_title,
                 stored_content,
+                stored_preview,
+                content_chars,
                 format,
                 dto.notebook_id,
                 now,
@@ -177,18 +240,22 @@ impl NoteRepository {
         let is_favorite = dto.is_favorite.unwrap_or(false);
         let is_pinned = dto.is_pinned.unwrap_or(false);
 
+        let (plain_preview, content_chars) = compute_stored_preview(&content);
         let stored_title = Self::encrypt_field_if_needed(&title, &id, "title", dek)?;
         let stored_content = Self::encrypt_field_if_needed(&content, &id, "content", dek)?;
+        let stored_preview = Self::encrypt_field_if_needed(&plain_preview, &id, "preview", dek)?;
 
         tx.execute(
             "INSERT INTO notes (
-                id, title, content, format, notebook_id, created_at, modified_at,
+                id, title, content, preview, content_chars, format, notebook_id, created_at, modified_at,
                 is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 0, NULL, 0)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, NULL, 0)",
             params![
                 id,
                 stored_title,
                 stored_content,
+                stored_preview,
+                content_chars,
                 format,
                 dto.notebook_id,
                 now,
@@ -367,7 +434,7 @@ impl NoteRepository {
             SELECT
                 n.id,
                 n.title,
-                n.content,
+                n.preview,
                 n.notebook_id,
                 nb.name AS notebook_name,
                 n.created_at,
@@ -375,7 +442,8 @@ impl NoteRepository {
                 n.deleted_at,
                 n.is_favorite,
                 (SELECT COUNT(*) FROM attachments a WHERE a.note_id = n.id) AS attachment_count,
-                n.is_hidden
+                n.is_hidden,
+                CASE WHEN n.preview IS NULL THEN n.content ELSE NULL END AS fallback_content
             FROM notes n
             LEFT JOIN notebooks nb ON n.notebook_id = nb.id
             WHERE n.is_deleted = 1
@@ -402,7 +470,7 @@ impl NoteRepository {
         while let Some(row) = rows.next()? {
             let id: String = row.get(0)?;
             let raw_title: String = row.get(1)?;
-            let raw_content: String = row.get(2)?;
+            let raw_preview: Option<String> = row.get(2)?;
             let notebook_id: Option<String> = row.get(3)?;
             let notebook_name: Option<String> = row.get(4)?;
             let created_at: String = row.get(5)?;
@@ -411,10 +479,16 @@ impl NoteRepository {
             let is_fav_int: i32 = row.get(8)?;
             let att_count: i64 = row.get(9)?;
             let is_hidden: i32 = row.get(10)?;
+            let raw_fallback: Option<String> = row.get(11)?;
 
             let title = Self::decrypt_field_if_encrypted(&raw_title, &id, "title", dek)?;
-            let full_content = Self::decrypt_field_if_encrypted(&raw_content, &id, "content", dek)?;
-            let preview = full_content.chars().take(200).collect::<String>();
+            let mut preview = if let Some(p) = raw_preview {
+                Self::decrypt_field_if_encrypted(&p, &id, "preview", dek)?
+            } else {
+                let fallback = raw_fallback.unwrap_or_default();
+                Self::decrypt_field_if_encrypted(&fallback, &id, "content", dek)?
+            };
+            truncate_chars_in_place(&mut preview, 200);
 
             items.push(TrashedNoteItem {
                 id,
@@ -586,12 +660,25 @@ impl NoteRepository {
         options: &ListNotesQueryOptions,
         dek: Option<&SecretBytes>,
     ) -> Result<Vec<Note>, StorageError> {
-        let mut sql = String::from(
-            "SELECT id, title, content, format, notebook_id, created_at, modified_at,
-                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
-             FROM notes
-             WHERE 1=1",
-        );
+        let use_preview = options
+            .content_limit
+            .is_some_and(|max_len| max_len <= STORED_PREVIEW_CHARS);
+        let mut sql = if use_preview {
+            String::from(
+                "SELECT id, title, preview, format, notebook_id, created_at, modified_at,
+                        is_favorite, is_pinned, is_deleted, deleted_at, is_hidden,
+                        CASE WHEN preview IS NULL THEN content ELSE NULL END
+                 FROM notes
+                 WHERE 1=1",
+            )
+        } else {
+            String::from(
+                "SELECT id, title, content, format, notebook_id, created_at, modified_at,
+                        is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+                 FROM notes
+                 WHERE 1=1",
+            )
+        };
 
         let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
 
@@ -625,11 +712,19 @@ impl NoteRepository {
 
         let mut notes = Vec::new();
         while let Some(row) = rows.next()? {
-            let mut note = Self::map_row_with_key(row, dek)?;
-            if let Some(max_len) = options.content_limit {
-                truncate_chars_in_place(&mut note.content, max_len);
+            if use_preview {
+                notes.push(Self::map_preview_row_with_key(
+                    row,
+                    dek,
+                    options.content_limit.unwrap_or(STORED_PREVIEW_CHARS),
+                )?);
+            } else {
+                let mut note = Self::map_row_with_key(row, dek)?;
+                if let Some(max_len) = options.content_limit {
+                    truncate_chars_in_place(&mut note.content, max_len);
+                }
+                notes.push(note);
             }
-            notes.push(note);
         }
         Ok(notes)
     }
@@ -694,18 +789,22 @@ impl NoteRepository {
             existing.deleted_at
         };
 
+        let (plain_preview, content_chars) = compute_stored_preview(&content);
         let stored_title = Self::encrypt_field_if_needed(&title, id, "title", dek)?;
         let stored_content = Self::encrypt_field_if_needed(&content, id, "content", dek)?;
+        let stored_preview = Self::encrypt_field_if_needed(&plain_preview, id, "preview", dek)?;
 
         conn.execute(
             "UPDATE notes
-             SET title = ?1, content = ?2, format = ?3, notebook_id = ?4,
-                 modified_at = ?5, is_favorite = ?6, is_pinned = ?7,
-                 is_deleted = ?8, deleted_at = ?9, is_hidden = ?10
-             WHERE id = ?11",
+             SET title = ?1, content = ?2, preview = ?3, content_chars = ?4, format = ?5, notebook_id = ?6,
+                 modified_at = ?7, is_favorite = ?8, is_pinned = ?9,
+                 is_deleted = ?10, deleted_at = ?11, is_hidden = ?12
+             WHERE id = ?13",
             params![
                 stored_title,
                 stored_content,
+                stored_preview,
+                content_chars,
                 format,
                 notebook_id,
                 now,
@@ -1076,12 +1175,23 @@ impl NoteRepository {
         include_hidden: bool,
         dek: Option<&SecretBytes>,
     ) -> Result<Vec<Note>, StorageError> {
-        let mut sql = String::from(
-            "SELECT id, title, content, format, notebook_id, created_at, modified_at,
-                    is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
-             FROM notes
-             WHERE is_deleted = 0 AND is_favorite = 1",
-        );
+        let use_preview = content_limit.is_some_and(|max_len| max_len <= STORED_PREVIEW_CHARS);
+        let mut sql = if use_preview {
+            String::from(
+                "SELECT id, title, preview, format, notebook_id, created_at, modified_at,
+                        is_favorite, is_pinned, is_deleted, deleted_at, is_hidden,
+                        CASE WHEN preview IS NULL THEN content ELSE NULL END
+                 FROM notes
+                 WHERE is_deleted = 0 AND is_favorite = 1",
+            )
+        } else {
+            String::from(
+                "SELECT id, title, content, format, notebook_id, created_at, modified_at,
+                        is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+                 FROM notes
+                 WHERE is_deleted = 0 AND is_favorite = 1",
+            )
+        };
         if !include_hidden {
             sql.push_str(" AND is_hidden = 0");
         }
@@ -1097,11 +1207,19 @@ impl NoteRepository {
         };
         let mut notes = Vec::new();
         while let Some(row) = rows.next()? {
-            let mut note = Self::map_row_with_key(row, dek)?;
-            if let Some(max_len) = content_limit {
-                truncate_chars_in_place(&mut note.content, max_len);
+            if use_preview {
+                notes.push(Self::map_preview_row_with_key(
+                    row,
+                    dek,
+                    content_limit.unwrap_or(STORED_PREVIEW_CHARS),
+                )?);
+            } else {
+                let mut note = Self::map_row_with_key(row, dek)?;
+                if let Some(max_len) = content_limit {
+                    truncate_chars_in_place(&mut note.content, max_len);
+                }
+                notes.push(note);
             }
-            notes.push(note);
         }
         Ok(notes)
     }
@@ -1155,14 +1273,27 @@ impl NoteRepository {
         include_hidden: bool,
         dek: Option<&SecretBytes>,
     ) -> Result<Vec<Note>, StorageError> {
-        let mut sql = String::from(
-            "SELECT n.id, n.title, n.content, n.format, n.notebook_id, n.created_at, n.modified_at,
-                    n.is_favorite, n.is_pinned, n.is_deleted, n.deleted_at, n.is_hidden
-             FROM notes n
-             JOIN note_tags nt ON nt.note_id = n.id
-             WHERE nt.tag_id = ?1
-               AND n.is_deleted = 0",
-        );
+        let use_preview = content_limit.is_some_and(|max_len| max_len <= STORED_PREVIEW_CHARS);
+        let mut sql = if use_preview {
+            String::from(
+                "SELECT n.id, n.title, n.preview, n.format, n.notebook_id, n.created_at, n.modified_at,
+                        n.is_favorite, n.is_pinned, n.is_deleted, n.deleted_at, n.is_hidden,
+                        CASE WHEN n.preview IS NULL THEN n.content ELSE NULL END
+                 FROM notes n
+                 JOIN note_tags nt ON nt.note_id = n.id
+                 WHERE nt.tag_id = ?1
+                   AND n.is_deleted = 0",
+            )
+        } else {
+            String::from(
+                "SELECT n.id, n.title, n.content, n.format, n.notebook_id, n.created_at, n.modified_at,
+                        n.is_favorite, n.is_pinned, n.is_deleted, n.deleted_at, n.is_hidden
+                 FROM notes n
+                 JOIN note_tags nt ON nt.note_id = n.id
+                 WHERE nt.tag_id = ?1
+                   AND n.is_deleted = 0",
+            )
+        };
         if !include_hidden {
             sql.push_str(" AND n.is_hidden = 0");
         }
@@ -1179,11 +1310,19 @@ impl NoteRepository {
         };
         let mut notes = Vec::new();
         while let Some(row) = rows.next()? {
-            let mut note = Self::map_row_with_key(row, dek)?;
-            if let Some(max_len) = content_limit {
-                truncate_chars_in_place(&mut note.content, max_len);
+            if use_preview {
+                notes.push(Self::map_preview_row_with_key(
+                    row,
+                    dek,
+                    content_limit.unwrap_or(STORED_PREVIEW_CHARS),
+                )?);
+            } else {
+                let mut note = Self::map_row_with_key(row, dek)?;
+                if let Some(max_len) = content_limit {
+                    truncate_chars_in_place(&mut note.content, max_len);
+                }
+                notes.push(note);
             }
-            notes.push(note);
         }
         Ok(notes)
     }

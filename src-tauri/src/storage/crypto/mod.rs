@@ -3,6 +3,7 @@ pub mod diagnostics;
 pub mod kdf;
 pub mod metadata;
 pub mod migration;
+pub mod search_cache;
 pub mod secret;
 pub mod session;
 
@@ -33,6 +34,7 @@ pub use metadata::{
     MIN_KDF_ITERATIONS, MIN_KDF_MEMORY_KIB, MIN_KDF_PARALLELISM, NONCE_LEN_BYTES,
     REQUIRED_SALT_LEN_BYTES,
 };
+pub use search_cache::EncryptedSearchCache;
 pub use secret::{
     validate_password, ChangePasswordDto, SecretBytes, SecretString, SetupEncryptionDto, UnlockDto,
     MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH,

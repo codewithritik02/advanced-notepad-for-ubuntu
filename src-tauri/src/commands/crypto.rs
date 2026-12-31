@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
-use crate::storage::crypto::{ChangePasswordDto, CryptoSession, SetupEncryptionDto, UnlockDto};
+use crate::storage::crypto::{
+    ChangePasswordDto, CryptoSession, EncryptedSearchCache, SetupEncryptionDto, UnlockDto,
+};
 use crate::storage::{Database, StoragePaths};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,7 +116,9 @@ pub async fn unlock_application(app: AppHandle, dto: UnlockDto) -> Result<bool, 
 pub fn lock_application(
     paths: State<'_, StoragePaths>,
     session: State<'_, CryptoSession>,
+    search_cache: State<'_, EncryptedSearchCache>,
 ) -> Result<bool, String> {
+    search_cache.clear();
     session.lock();
     let storage = crate::storage::attachment_storage::AttachmentStorage::new((*paths).clone());
     let _ = storage.cleanup_decrypted_attachments();
@@ -147,9 +151,11 @@ pub async fn rollback_interrupted_migration(app: AppHandle) -> Result<String, St
         let paths = app.state::<StoragePaths>();
         let session = app.state::<CryptoSession>();
         let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
-        session
+        let res = session
             .rollback_interrupted_migration(&mut conn, &paths)
-            .map_err(|e| e.user_friendly_message())
+            .map_err(|e| e.user_friendly_message())?;
+        app.state::<EncryptedSearchCache>().clear();
+        Ok(res)
     })
     .await
     .map_err(|e| format!("Migration rollback task failed: {e}"))?
@@ -180,7 +186,10 @@ pub async fn disable_encryption(app: AppHandle, dto: UnlockDto) -> Result<bool, 
         let conn = db.conn.lock().map_err(|e| e.to_string())?;
         session
             .disable_encryption(&conn, &paths, &dto.password)
-            .map(|_| true)
+            .map(|_| {
+                app.state::<EncryptedSearchCache>().clear();
+                true
+            })
             .map_err(|e| e.user_friendly_message())
     })
     .await
