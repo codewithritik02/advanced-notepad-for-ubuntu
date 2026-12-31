@@ -80,6 +80,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
       if (drag?.rafId !== null && drag?.rafId !== undefined) {
         window.cancelAnimationFrame(drag.rafId);
       }
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset.sidebarResizing;
+      }
     };
   }, [clearTimer]);
 
@@ -118,6 +121,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
       latestWidth: clampSidebarWidth(startWidth, window.innerWidth),
       rafId: null,
     };
+    document.documentElement.dataset.sidebarResizing = "true";
     setIsResizing(true);
   };
 
@@ -143,8 +147,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     }
     const finalWidth = drag.latestWidth;
     dragStateRef.current = null;
+    delete document.documentElement.dataset.sidebarResizing;
     setIsResizing(false);
     sidebarPaneRef.current?.style.setProperty("--sidebar-expanded-width", `${finalWidth}px`);
+    window.dispatchEvent(new Event("notepad:sidebar-resize-end"));
     onSidebarWidthChange?.(finalWidth);
   };
 

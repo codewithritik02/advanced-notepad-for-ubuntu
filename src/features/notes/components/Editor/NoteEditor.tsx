@@ -783,13 +783,23 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     const textarea = contentRef.current;
     if (!textarea || typeof ResizeObserver === "undefined") return;
     let lastWidth = textarea.clientWidth;
-    const observer = new ResizeObserver(() => {
+    const syncWidth = () => {
       if (textarea.clientWidth === lastWidth) return;
       lastWidth = textarea.clientWidth;
       fitTextarea();
+    };
+    const observer = new ResizeObserver(() => {
+      // Defer forced synchronous textarea reflow until sidebar drag-resize completes.
+      if (document.documentElement.dataset.sidebarResizing === "true") return;
+      syncWidth();
     });
+    const onResizeEnd = () => syncWidth();
     observer.observe(textarea);
-    return () => observer.disconnect();
+    window.addEventListener("notepad:sidebar-resize-end", onResizeEnd);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("notepad:sidebar-resize-end", onResizeEnd);
+    };
   }, [fitTextarea, viewMode, noteId, loadedNote?.id]);
 
   // Core persistence worker function with snapshot isolation & generation checks

@@ -276,6 +276,8 @@ export const NoteMinimap: React.FC<NoteMinimapProps> = ({
   }, [scrollRef, updateSlider, onVisibilityChange]);
 
   const scheduleDraw = useCallback(() => {
+    // Skip canvas redraws on every pixel while dragging the sidebar sash.
+    if (document.documentElement.dataset.sidebarResizing === "true") return;
     if (frameRef.current) return;
     frameRef.current = requestAnimationFrame(() => {
       frameRef.current = 0;
@@ -302,11 +304,13 @@ export const NoteMinimap: React.FC<NoteMinimapProps> = ({
     if (doc) resizeObserver.observe(doc);
     const themeObserver = new MutationObserver(scheduleDraw);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    window.addEventListener("notepad:sidebar-resize-end", scheduleDraw);
     scheduleDraw();
     return () => {
       scroller.removeEventListener("scroll", onScroll);
       resizeObserver.disconnect();
       themeObserver.disconnect();
+      window.removeEventListener("notepad:sidebar-resize-end", scheduleDraw);
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
       if (sliderFrame) cancelAnimationFrame(sliderFrame);
       frameRef.current = 0;
