@@ -5,4 +5,5 @@ export * from "./components/ExportBatchModal/ExportBatchModal";
 export * from "./components/OperationSummaryModal/OperationSummaryModal";
 export * from "./services/fileDialog";
 export * from "./utils";
+export * from "./utils/exportSelection";
 

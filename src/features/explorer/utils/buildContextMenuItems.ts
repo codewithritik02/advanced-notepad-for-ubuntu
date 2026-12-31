@@ -9,6 +9,7 @@ export interface ExplorerMenuActions {
   onNewNote: (notebookId: string | null) => void;
   onNewNotebook: (parentId: string | null) => void;
   onImportNotes: () => void;
+  onOpenExportPage: () => void;
   onExportAllNotes: () => void;
   onExportUnfiledNotes: () => void;
   onExportNotebook: (notebook: Notebook) => void;

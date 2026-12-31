@@ -78,9 +78,10 @@ import { useNoteNavigationHistory } from "../hooks/useNoteNavigationHistory";
 import { isExternalId } from "../utils/externalDocuments";
 import type { ExternalDocument } from "../services/storage/openFiles";
 import {
-  ExportBatchModal,
+  ExportPage,
   ImportPreviewModal,
   pickImportFiles,
+  type InitialExportScope,
 } from "../features/importExport";
 import {
   CreateBackupModal,
@@ -90,7 +91,6 @@ import {
 import { backupStorage } from "../services/storage/backup";
 import {
   BackupProgressEvent,
-  ExportScope,
   ImportPreview,
   ImportRequest,
 } from "../services/storage/types";
@@ -298,10 +298,9 @@ export function App() {
   const [isResolvingLinkTarget, setIsResolvingLinkTarget] = useState<boolean>(false);
   const [repairingBrokenTargetId, setRepairingBrokenTargetId] = useState<string | null>(null);
   const [noteRefreshKey, setNoteRefreshKey] = useState<number>(0);
-  const [exportBatchState, setExportBatchState] = useState<{
+  const [exportPageState, setExportPageState] = useState<{
     isOpen: boolean;
-    scope: ExportScope;
-    notebookName?: string;
+    initialScope: InitialExportScope;
   } | null>(null);
 
   const handleLockApp = useCallback(async () => {
@@ -328,6 +327,7 @@ export function App() {
     setIsCreateBackupOpen(false);
     setIsBackupListOpen(false);
     setIsManageTagsOpen(false);
+    setExportPageState(null);
 
     // 5. Clear sensitive in-memory note selection, cached notes, metadata, and image blobs
     activeLoadRequestIdRef.current += 1;
@@ -366,14 +366,13 @@ export function App() {
   });
 
   const handleOpenExportNotebook = useCallback((notebook: Notebook) => {
-    setExportBatchState({
+    setExportPageState({
       isOpen: true,
-      scope: {
+      initialScope: {
         type: "notebook",
         notebook_id: notebook.id,
         include_nested: true,
       },
-      notebookName: notebook.name,
     });
   }, []);
 
@@ -2303,11 +2302,18 @@ export function App() {
       },
       onNewNotebook: (parentId) => handleOpenCreateNotebook(parentId),
       onImportNotes: () => void handleOpenImport(),
-      onExportAllNotes: () => setExportBatchState({ isOpen: true, scope: { type: "all_notes" } }),
-      onExportUnfiledNotes: () => setExportBatchState({ isOpen: true, scope: { type: "unfiled" } }),
+      onOpenExportPage: () =>
+        setExportPageState({ isOpen: true, initialScope: { type: "none" } }),
+      onExportAllNotes: () =>
+        setExportPageState({ isOpen: true, initialScope: { type: "all_notes" } }),
+      onExportUnfiledNotes: () =>
+        setExportPageState({ isOpen: true, initialScope: { type: "unfiled" } }),
       onExportNotebook: handleOpenExportNotebook,
       onExportNote: (noteId) =>
-        setExportBatchState({ isOpen: true, scope: { type: "single_note", note_id: noteId } }),
+        setExportPageState({
+          isOpen: true,
+          initialScope: { type: "single_note", note_id: noteId },
+        }),
       onExpandAllNotebooks: () => expandAll(notebooks.map((n) => n.id)),
       onCollapseAllNotebooks: collapseAll,
       onToggleSection: explorer.toggleSection,
@@ -2498,6 +2504,12 @@ export function App() {
             onDeleteNote={activeNavId === "trash" ? undefined : requestDeleteNote}
             onRestoreNote={requestRestoreNote}
             onPermanentlyDeleteNote={handlePermanentlyDeleteNote}
+            onExportNote={(id) =>
+              setExportPageState({
+                isOpen: true,
+                initialScope: { type: "single_note", note_id: id },
+              })
+            }
             notebookName={selectedNoteNotebookName}
             notebookPath={selectedNoteNotebookPath}
             notebookBreadcrumb={editorNotebookBreadcrumb}
@@ -2801,12 +2813,13 @@ export function App() {
           </button>
         </div>
       )}
-      {exportBatchState?.isOpen && (
-        <ExportBatchModal
-          isOpen={exportBatchState.isOpen}
-          onClose={() => setExportBatchState(null)}
-          scope={exportBatchState.scope}
-          notebookName={exportBatchState.notebookName}
+      {exportPageState?.isOpen && (
+        <ExportPage
+          isOpen={exportPageState.isOpen}
+          onClose={() => setExportPageState(null)}
+          notebooks={notebooks}
+          initialScope={exportPageState.initialScope}
+          includeHidden={display.showHiddenNotes}
           onFlushSave={handleFlushPendingSave}
           onSuccess={(summary) => {
             setRestoreFeedback({

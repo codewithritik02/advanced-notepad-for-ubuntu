@@ -12,9 +12,42 @@
 }
 
 .explorer-sidebar.is-compact .sidebar-brand-name,
-.explorer-sidebar.is-compact .btn-new-note span,
+.explorer-sidebar.is-compact .btn-export-notes span,
 .explorer-sidebar.is-compact .btn-import-notes {
   display: none;
+}
+
+.btn-export-notes {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  height: 34px;
+  padding: 0 var(--spacing-sm);
+  background-color: var(--color-accent-default);
+  color: var(--color-accent-text);
+  border: none;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.btn-export-notes:hover {
+  background-color: var(--color-accent-hover);
+}
+
+.btn-export-notes:active {
+  background-color: var(--color-accent-active);
+  transform: scale(0.98);
+}
+
+.explorer-sidebar .btn-import-notes {
+  flex: 1;
 }
 
 .explorer-sidebar.is-compact .sidebar-header {

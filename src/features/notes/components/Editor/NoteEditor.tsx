@@ -18,7 +18,6 @@ import { formatAttachmentImageMarkdown } from "../../../../utils/markdown";
 import { ScrollToTopButton } from "./ScrollToTopButton";
 import { NoteMinimap } from "./NoteMinimap";
 import { RenderedNoteContent, NoteLinksBar, BacklinksSection } from "../Links";
-import { ExportNoteModal } from "../../../importExport";
 import { logger } from "../../../../utils/logger";
 import { isExternalId } from "../../../../utils/externalDocuments";
 import { closeAfterPendingWrites } from "../../services/closeGuard";
@@ -83,6 +82,8 @@ export interface NoteEditorProps {
   onTogglePinExternal?: () => void;
   /** Called after a regular note was pinned or unpinned, so the list can re-sort. */
   onPinChanged?: () => void;
+  /** Called when the user clicks the editor toolbar Export button to open the unified ExportPage. */
+  onExportNote?: (noteId: string) => void;
   showHiddenNotes?: boolean;
 }
 
@@ -288,6 +289,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   externalPinned = false,
   onTogglePinExternal,
   onPinChanged,
+  onExportNote,
   showHiddenNotes = false,
 }) => {
   // A file opened from outside the notebook: saved back to the file, no notebook/tags/attachments
@@ -304,7 +306,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [attachmentCount, setAttachmentCount] = useState<number>(0);
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // One attachment state shared by the Attachments list and the "Insert image" panel
   const attachmentsController = useAttachments(isExternal ? null : noteId);
@@ -1545,7 +1546,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   };
 
   const handleOpenExport = async () => {
-    if (loadedNote && isDirtyRef.current) {
+    if (!loadedNote || !onExportNote) return;
+    if (isDirtyRef.current) {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
@@ -1556,7 +1558,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         // Handled in executeSave error state
       }
     }
-    setIsExportModalOpen(true);
+    onExportNote(loadedNote.id);
   };
 
   const handleToggleFormat = () => {
@@ -1868,7 +1870,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </button>
         )}
 
-        {loadedNote && !isTrash && !isExternal && (
+        {loadedNote && !isTrash && !isExternal && onExportNote && (
           <button
             type="button"
             className="toolbar-btn"
@@ -2332,29 +2334,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           onMoveNote={!isReadOnly && !isExternal && onMoveNote ? () => onMoveNote(loadedNote) : undefined}
           onToggleFavorite={!isReadOnly && !isExternal ? handleToggleFavorite : undefined}
           onToggleHide={!isReadOnly && !isExternal ? handleToggleHideNote : undefined}
-        />
-      )}
-
-      {/* Export Note Modal (Phase 10, Task 14) */}
-      {loadedNote && (
-        <ExportNoteModal
-          isOpen={isExportModalOpen}
-          onClose={() => setIsExportModalOpen(false)}
-          note={{
-            id: loadedNote.id,
-            title: title || loadedNote.title,
-            content: content || loadedNote.content,
-            format: (format || loadedNote.format) as string,
-          }}
-          onFlushSave={async () => {
-            if (loadedNote && isDirtyRef.current) {
-              if (debounceTimerRef.current) {
-                clearTimeout(debounceTimerRef.current);
-                debounceTimerRef.current = null;
-              }
-              await executeSave(loadedNote.id, revisionRef.current);
-            }
-          }}
         />
       )}
     </div>

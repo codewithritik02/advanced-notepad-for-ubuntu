@@ -86,10 +86,11 @@ const AppLogoIcon = () => (
   </svg>
 );
 
-const PlusIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <line x1="12" y1="5" x2="12" y2="19" />
-    <line x1="5" y1="12" x2="19" y2="12" />
+const ExportIcon = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="17 8 12 3 7 8" />
+    <line x1="12" y1="3" x2="12" y2="15" />
   </svg>
 );
 
@@ -352,13 +353,13 @@ export const ExplorerSidebar: React.FC<ExplorerSidebarProps> = ({
       <div className="sidebar-actions">
         <button
           type="button"
-          className="btn-new-note"
-          onClick={() => wrappedActions.onNewNote(null)}
-          aria-label="Create new note"
-          title="New Note (Ctrl+N)"
+          className="btn-export-notes"
+          onClick={wrappedActions.onOpenExportPage}
+          aria-label="Export notes"
+          title="Export Notes…"
         >
-          <PlusIcon />
-          <span>New Note</span>
+          <ExportIcon />
+          <span>Export</span>
         </button>
         <button
           type="button"
