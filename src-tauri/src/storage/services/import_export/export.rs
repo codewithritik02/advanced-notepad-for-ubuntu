@@ -15,7 +15,230 @@ use crate::storage::repositories::{
 };
 use crate::storage::services::links::LinkParser;
 
+#[derive(Debug, Clone)]
+pub(crate) struct LightweightExportTarget {
+    pub id: String,
+    pub fallback_title: String,
+    pub notebook_id: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct LightweightExportTargets {
+    pub targets: Vec<LightweightExportTarget>,
+    pub skipped_trashed_count: usize,
+    pub skipped_missing_count: usize,
+}
+
 impl ImportExportService {
+    /// Lightweight export target resolver that queries only `id`, `title`, `notebook_id`,
+    /// and `is_deleted` — zero content decryption, zero per-note tag lookups, and zero
+    /// per-note notebook hierarchy path queries.
+    /// When encryption is enabled, `fallback_title` uses the note ID so raw ciphertext
+    /// never leaks into progress/error metadata before the note is decrypted once.
+    pub(crate) fn resolve_export_targets_lightweight(
+        conn: &Connection,
+        scope: &ExportScope,
+    ) -> Result<LightweightExportTargets, StorageError> {
+        let is_encrypted = SearchRepository::is_encryption_enabled(conn);
+        let pick_fallback = |id: &str, raw_title: String| {
+            if is_encrypted {
+                id.to_string()
+            } else {
+                raw_title
+            }
+        };
+
+        match scope {
+            ExportScope::SingleNote { note_id } => {
+                let row: Option<(String, String, Option<String>, i64)> = conn
+                    .query_row(
+                        "SELECT id, title, notebook_id, is_deleted FROM notes WHERE id = ?1",
+                        params![note_id],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    )
+                    .ok();
+                match row {
+                    None => Ok(LightweightExportTargets {
+                        targets: Vec::new(),
+                        skipped_trashed_count: 0,
+                        skipped_missing_count: 1,
+                    }),
+                    Some((_, _, _, is_deleted)) if is_deleted != 0 => Ok(LightweightExportTargets {
+                        targets: Vec::new(),
+                        skipped_trashed_count: 1,
+                        skipped_missing_count: 0,
+                    }),
+                    Some((id, title, notebook_id, _)) => Ok(LightweightExportTargets {
+                        targets: vec![LightweightExportTarget {
+                            fallback_title: pick_fallback(&id, title),
+                            id,
+                            notebook_id,
+                        }],
+                        skipped_trashed_count: 0,
+                        skipped_missing_count: 0,
+                    }),
+                }
+            }
+            ExportScope::SelectedNotes { note_ids } => {
+                let mut seen_ids = std::collections::HashSet::new();
+                let mut targets = Vec::new();
+                let mut skipped_trashed_count = 0;
+                let mut skipped_missing_count = 0;
+                let mut stmt = conn.prepare(
+                    "SELECT id, title, notebook_id, is_deleted FROM notes WHERE id = ?1",
+                )?;
+                for note_id in note_ids {
+                    if !seen_ids.insert(note_id.clone()) {
+                        continue;
+                    }
+                    let mut rows = stmt.query(params![note_id])?;
+                    if let Some(row) = rows.next()? {
+                        let id: String = row.get(0)?;
+                        let title: String = row.get(1)?;
+                        let notebook_id: Option<String> = row.get(2)?;
+                        let is_deleted: i64 = row.get(3)?;
+                        if is_deleted != 0 {
+                            skipped_trashed_count += 1;
+                        } else {
+                            targets.push(LightweightExportTarget {
+                                fallback_title: pick_fallback(&id, title),
+                                id,
+                                notebook_id,
+                            });
+                        }
+                    } else {
+                        skipped_missing_count += 1;
+                    }
+                }
+                Ok(LightweightExportTargets {
+                    targets,
+                    skipped_trashed_count,
+                    skipped_missing_count,
+                })
+            }
+            ExportScope::Notebook {
+                notebook_id,
+                include_nested,
+            } => {
+                let _target_nb =
+                    NotebookRepository::get_by_id(conn, notebook_id)?.ok_or_else(|| {
+                        StorageError::NotFound(format!(
+                            "Notebook with id '{notebook_id}' not found"
+                        ))
+                    })?;
+
+                let target_notebook_ids = if *include_nested {
+                    Self::get_descendant_notebook_ids(conn, notebook_id)?
+                } else {
+                    vec![notebook_id.clone()]
+                };
+
+                let mut targets = Vec::new();
+                let mut skipped_trashed_count = 0;
+                let mut active_stmt = conn.prepare(
+                    "SELECT id, title, notebook_id FROM notes WHERE notebook_id = ?1 AND is_deleted = 0 ORDER BY modified_at DESC",
+                )?;
+
+                for nb_id in &target_notebook_ids {
+                    let trashed_in_nb: usize = conn
+                        .query_row(
+                            "SELECT COUNT(1) FROM notes WHERE notebook_id = ?1 AND is_deleted = 1",
+                            params![nb_id],
+                            |r| r.get::<_, i64>(0).map(|c| c as usize),
+                        )
+                        .unwrap_or(0);
+                    skipped_trashed_count += trashed_in_nb;
+
+                    let rows = active_stmt.query_map(params![nb_id], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, Option<String>>(2)?,
+                        ))
+                    })?;
+                    for row in rows {
+                        let (id, title, nb) = row?;
+                        targets.push(LightweightExportTarget {
+                            fallback_title: pick_fallback(&id, title),
+                            id,
+                            notebook_id: nb,
+                        });
+                    }
+                }
+
+                Ok(LightweightExportTargets {
+                    targets,
+                    skipped_trashed_count,
+                    skipped_missing_count: 0,
+                })
+            }
+            ExportScope::AllNotes => {
+                let skipped_trashed_count: usize = conn
+                    .query_row("SELECT COUNT(1) FROM notes WHERE is_deleted = 1", [], |r| {
+                        r.get::<_, i64>(0).map(|c| c as usize)
+                    })
+                    .unwrap_or(0);
+
+                let mut stmt = conn.prepare(
+                    "SELECT id, title, notebook_id FROM notes WHERE is_deleted = 0 ORDER BY modified_at DESC",
+                )?;
+                let rows = stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                })?;
+                let mut targets = Vec::new();
+                for row in rows {
+                    let (id, title, nb) = row?;
+                    targets.push(LightweightExportTarget {
+                        fallback_title: pick_fallback(&id, title),
+                        id,
+                        notebook_id: nb,
+                    });
+                }
+
+                Ok(LightweightExportTargets {
+                    targets,
+                    skipped_trashed_count,
+                    skipped_missing_count: 0,
+                })
+            }
+            ExportScope::Unfiled => {
+                let skipped_trashed_count: usize = conn
+                    .query_row(
+                        "SELECT COUNT(1) FROM notes WHERE is_deleted = 1 AND notebook_id IS NULL",
+                        [],
+                        |r| r.get::<_, i64>(0).map(|c| c as usize),
+                    )
+                    .unwrap_or(0);
+
+                let mut stmt = conn.prepare(
+                    "SELECT id, title FROM notes WHERE is_deleted = 0 AND notebook_id IS NULL ORDER BY modified_at DESC",
+                )?;
+                let rows = stmt.query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?;
+                let mut targets = Vec::new();
+                for row in rows {
+                    let (id, title) = row?;
+                    targets.push(LightweightExportTarget {
+                        fallback_title: pick_fallback(&id, title),
+                        id,
+                        notebook_id: None,
+                    });
+                }
+
+                Ok(LightweightExportTargets {
+                    targets,
+                    skipped_trashed_count,
+                    skipped_missing_count: 0,
+                })
+            }
+        }
+    }
+
     /// Sanitizes a note title to produce a safe filesystem filename.
     /// Strips illegal filesystem characters and control characters, strips leading dots (preventing hidden files),
     /// strips trailing dots/spaces, defensively prefixes Windows reserved device names, and caps length at 180 chars.

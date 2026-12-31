@@ -169,8 +169,8 @@ impl ImportExportService {
         let scope = request.scope.clone().unwrap_or(ExportScope::SelectedNotes {
             note_ids: request.note_ids.clone(),
         });
-        let preview = Self::resolve_export_selection_with_key(conn, &scope, dek)?;
-        let total = preview.notes.len();
+        let resolved = Self::resolve_export_targets_lightweight(conn, &scope)?;
+        let total = resolved.targets.len();
         if total > MAX_BATCH_FILE_COUNT {
             Self::clear_operation(operation_id.as_deref());
             return Err(StorageError::Validation(format!(
@@ -223,14 +223,14 @@ impl ImportExportService {
             .large_file(true);
 
         let target_str = target.to_string_lossy().to_string();
-        let skipped = preview.skipped_trashed_count + preview.skipped_missing_count;
+        let skipped = resolved.skipped_trashed_count + resolved.skipped_missing_count;
         let mut results = Vec::new();
         let (mut exported, mut failed, mut cancelled) = (0usize, 0usize, 0usize);
         let mut folders = FolderNames::default();
         let mut nb_cache: std::collections::HashMap<String, Vec<String>> =
             std::collections::HashMap::new();
         // Every notebook folder in the archive, so a note folder never merges into one.
-        for meta in &preview.notes {
+        for meta in &resolved.targets {
             let segments = notebook_folder_segments(conn, meta.notebook_id.as_deref(), &mut nb_cache);
             for depth in 1..=segments.len() {
                 folders
@@ -240,13 +240,14 @@ impl ImportExportService {
         }
         let mut is_cancelled = false;
 
-        for (idx, meta) in preview.notes.iter().enumerate() {
+        for (idx, meta) in resolved.targets.iter().enumerate() {
+            let mut current_title = meta.fallback_title.clone();
             if is_cancelled || Self::is_operation_cancelled(operation_id.as_deref()) {
                 is_cancelled = true;
                 cancelled += 1;
                 results.push(ExportFileResult {
                     note_id: meta.id.clone(),
-                    note_title: meta.title.clone(),
+                    note_title: current_title.clone(),
                     file_path: String::new(),
                     status: ExportItemStatus::Cancelled,
                     message: Some("Export cancelled by user.".to_string()),
@@ -261,11 +262,12 @@ impl ImportExportService {
                     nb_cache: &mut nb_cache,
                 };
                 match Self::write_note_folder(&mut zip_ctx, &mut writer, &meta.id) {
-                    Ok(skipped_assets) => {
+                    Ok((note_title, skipped_assets)) => {
+                        current_title = note_title;
                         exported += 1;
                         results.push(ExportFileResult {
                             note_id: meta.id.clone(),
-                            note_title: meta.title.clone(),
+                            note_title: current_title.clone(),
                             file_path: target_str.clone(),
                             status: ExportItemStatus::Exported,
                             message: (skipped_assets > 0).then(|| {
@@ -279,7 +281,7 @@ impl ImportExportService {
                         failed += 1;
                         results.push(ExportFileResult {
                             note_id: meta.id.clone(),
-                            note_title: meta.title.clone(),
+                            note_title: current_title.clone(),
                             file_path: String::new(),
                             status: ExportItemStatus::Failed,
                             message: Some(error.user_friendly_message()),
@@ -291,7 +293,7 @@ impl ImportExportService {
                 operation_id: operation_id.clone(),
                 total,
                 current_index: idx + 1,
-                current_title: meta.title.clone(),
+                current_title,
                 exported_count: exported,
                 skipped_count: skipped,
                 failed_count: failed,
@@ -329,12 +331,14 @@ impl ImportExportService {
         Ok(summary)
     }
 
-    /// Writes one note folder. Returns how many attachments could not be read.
+    /// Writes one note folder, streaming each attachment one buffer at a time before writing
+    /// the note body so only successfully written attachments get rewritten `assets/` links.
+    /// Returns `(decrypted_note_title, skipped_attachment_count)`.
     fn write_note_folder<W: Write + std::io::Seek>(
         ctx: &mut NoteZipContext<'_>,
         writer: &mut zip::ZipWriter<W>,
         note_id: &str,
-    ) -> Result<usize, StorageError> {
+    ) -> Result<(String, usize), StorageError> {
         let conn = ctx.conn;
         let storage = ctx.storage;
         let dek = ctx.dek;
@@ -368,8 +372,12 @@ impl ImportExportService {
             AttachmentRepository::list_by_note_id_with_key(conn, &note.id, dek)?;
         let mut used_assets = std::collections::HashSet::new();
         let mut assets: Vec<(String, String)> = Vec::new(); // (attachment id, file name in assets/)
-        let mut asset_bytes: Vec<(String, Vec<u8>)> = Vec::new();
         let mut skipped_assets = 0;
+
+        // Write attachments sequentially before the note body:
+        // - Peak RAM stays bounded to one single attachment buffer.
+        // - Every attachment is read/decrypted at most once.
+        // - Only attachments written cleanly into assets/ have their links rewritten.
         for attachment in &attachments {
             match AttachmentService::read_attachment_bytes_with_key(
                 conn,
@@ -383,8 +391,12 @@ impl ImportExportService {
                         &Self::sanitize_filename(&attachment.file_name),
                         &mut used_assets,
                     );
-                    assets.push((attachment.id.clone(), name.clone()));
-                    asset_bytes.push((name, bytes));
+                    writer
+                        .start_file(format!("{path}/assets/{name}"), options)
+                        .map_err(zip_error)?;
+                    writer.write_all(&bytes)?;
+                    drop(bytes);
+                    assets.push((attachment.id.clone(), name));
                 }
                 Err(_) => skipped_assets += 1,
             }
@@ -395,13 +407,7 @@ impl ImportExportService {
             .start_file(format!("{path}/{folder}.{ext}"), options)
             .map_err(zip_error)?;
         writer.write_all(content.as_bytes())?;
-        for (name, bytes) in asset_bytes {
-            writer
-                .start_file(format!("{path}/assets/{name}"), options)
-                .map_err(zip_error)?;
-            writer.write_all(&bytes)?;
-        }
-        Ok(skipped_assets)
+        Ok((note.title, skipped_assets))
     }
 }
 
@@ -672,6 +678,78 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().starts_with(".tmp_export_"))
             .count();
         assert_eq!(leftovers, 0);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn zip_export_skips_missing_attachment_without_leaving_broken_asset_link() {
+        let (conn, storage, base) = setup();
+        let good_src = base.join("sources").join("good.png");
+        let missing_src = base.join("sources").join("gone.png");
+        std::fs::write(&good_src, b"good-bytes").unwrap();
+        std::fs::write(&missing_src, b"will-be-deleted").unwrap();
+
+        let note_id = make_note(&conn, None, "Report", "placeholder", "md");
+        let good_att =
+            AttachmentService::add_attachment_with_key(&conn, &storage, &note_id, &good_src, None)
+                .unwrap();
+        let missing_att = AttachmentService::add_attachment_with_key(
+            &conn,
+            &storage,
+            &note_id,
+            &missing_src,
+            None,
+        )
+        .unwrap();
+
+        // Remove the managed disk file for missing_att to simulate an unreadable/missing asset.
+        let missing_disk_path = storage
+            .resolve_safe_path(&missing_att.relative_path)
+            .unwrap();
+        std::fs::remove_file(&missing_disk_path).unwrap();
+
+        NoteRepository::update_with_key(
+            &conn,
+            &note_id,
+            crate::storage::models::UpdateNoteDto {
+                content: Some(format!(
+                    "![good](notepad://attachment/{}) ![gone](notepad://attachment/{})",
+                    good_att.id, missing_att.id
+                )),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+
+        let dest = base.join("out").join("partial_assets.zip");
+        let mut progress_titles = Vec::new();
+        let summary = ImportExportService::export_notes_zip_with_key(
+            &conn,
+            &storage,
+            zip_request(vec![note_id], &dest),
+            None,
+            |p| progress_titles.push(p.current_title.clone()),
+        )
+        .unwrap();
+        assert_eq!(summary.exported_count, 1);
+        assert_eq!(progress_titles, vec!["Report".to_string()]);
+        assert!(summary.results[0]
+            .message
+            .as_deref()
+            .is_some_and(|m| m.contains("1 attachment(s) could not be read")));
+
+        let files = read_zip(&dest);
+        assert_eq!(files["Report/assets/good.png"], b"good-bytes");
+        assert!(!files.contains_key("Report/assets/gone.png"));
+        let note_text = String::from_utf8(files["Report/Report.md"].clone()).unwrap();
+        assert!(note_text.contains("assets/good.png"), "{note_text}");
+        assert!(!note_text.contains("assets/gone.png"), "{note_text}");
+        assert!(
+            note_text.contains(&format!("notepad://attachment/{}", missing_att.id)),
+            "{note_text}"
+        );
+
         let _ = std::fs::remove_dir_all(&base);
     }
 }
