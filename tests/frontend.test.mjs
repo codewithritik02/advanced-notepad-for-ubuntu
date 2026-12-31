@@ -11744,7 +11744,7 @@ describe("Phase 7: Attachments & Files", () => {
       assert.ok(!storageClientFile.includes("path:"));
 
       // Backend command signature accepts only (app, db, paths, id: String)
-      const openCmdMatch = commandsFile.match(/pub fn open_attachment\(([\s\S]*?)\)/);
+      const openCmdMatch = commandsFile.match(/pub (?:async )?fn open_attachment\(([\s\S]*?)\)/);
       assert.ok(openCmdMatch, "open_attachment command must exist");
       assert.ok(openCmdMatch[1].includes("id: String"));
       assert.ok(!openCmdMatch[1].includes("path: String"));
@@ -12300,7 +12300,7 @@ describe("Phase 7: Attachments & Files", () => {
       assert.ok(serviceContent.includes("AttachmentRepository::list_all"));
 
       // 6. Registered Tauri commands
-      assert.ok(commandsContent.includes("pub fn check_attachment_consistency"));
+      assert.ok(/pub (?:async )?fn check_attachment_consistency/.test(commandsContent));
       assert.ok(commandsContent.includes("pub fn cleanup_abandoned_temp_files"));
     });
 
@@ -16613,8 +16613,8 @@ describe("Phase 9 - Task 14: Implement Incoming Links / Backlinks Tests", () => 
     );
 
     assert.ok(
-      storageCommands.includes("pub fn get_backlinks("),
-      "storage.rs must define pub fn get_backlinks"
+      /pub (?:async )?fn get_backlinks\(/.test(storageCommands),
+      "storage.rs must define pub async fn get_backlinks"
     );
     assert.ok(
       storageCommands.includes("InternalLinkService::get_backlinks_with_options_and_key("),
@@ -24641,7 +24641,7 @@ describe("Phase 12 - Task 12: Implement Application Lock and Unlock Workflows Te
         "resolve_link_target must require CryptoSession"
       );
       assert.ok(
-        storageCommands.includes("pub fn get_backlinks(") &&
+        /pub (?:async )?fn get_backlinks\(/.test(storageCommands) &&
           storageCommands.includes("session: State<'_, CryptoSession>"),
         "get_backlinks must require CryptoSession"
       );
@@ -28893,7 +28893,7 @@ describe("Inline images in notes (Phase 1: preview + insert)", () => {
     const lib = read("src-tauri/src/lib.rs");
     assert.match(lib, /commands::read_attachment_image/);
     const cmd = read("src-tauri/src/commands/storage.rs");
-    assert.match(cmd, /pub fn read_attachment_image/);
+    assert.match(cmd, /pub (?:async )?fn read_attachment_image/);
     assert.match(cmd, /MAX_IMAGE_PREVIEW_BYTES/);
     const svc = read("src-tauri/src/storage/services/attachments.rs");
     assert.match(svc, /decrypt_file_to_vec/);

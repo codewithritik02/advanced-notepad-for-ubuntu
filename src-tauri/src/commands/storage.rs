@@ -705,32 +705,36 @@ pub fn set_setting(db: State<'_, Database>, key: String, value: String) -> Resul
 /// Searches notes by title and content (Phase 6, Task 6; Phase 12, Task 11).
 /// Enforces locked rejection when encryption is active, and performs in-memory search over decrypted notes when unlocked.
 #[tauri::command]
-pub fn search_notes(
-    db: State<'_, Database>,
-    session: State<'_, CryptoSession>,
-    search_cache: State<'_, EncryptedSearchCache>,
+pub async fn search_notes(
+    app: tauri::AppHandle,
     query: String,
     limit: Option<usize>,
     include_hidden: Option<bool>,
 ) -> Result<Vec<SearchResult>, String> {
-    let dek = get_active_dek(&session)?;
-    let include_hidden = include_hidden.unwrap_or(false);
-    let search_res = if let Some(ref key) = dek {
-        db.with_reader(|conn| search_cache.search(conn, key, &query, limit, include_hidden))?
-    } else {
-        let conn = db
-            .conn
-            .lock()
-            .map_err(|_| "Unable to search notes.".to_string())?;
-        SearchService::search_with_key_and_hidden(&conn, &query, limit, None, include_hidden)
-    };
-    search_res.map_err(|e| match e {
-        StorageError::Validation(msg) => msg,
-        StorageError::SearchError(_) | StorageError::Database(_) => {
-            "Unable to search notes.".to_string()
-        }
-        other => other.user_friendly_message(),
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let db = app.state::<Database>();
+        let session = app.state::<CryptoSession>();
+        let search_cache = app.state::<EncryptedSearchCache>();
+        let dek = get_active_dek(&session)?;
+        let include_hidden = include_hidden.unwrap_or(false);
+        let search_res = if let Some(ref key) = dek {
+            db.with_reader(|conn| search_cache.search(conn, key, &query, limit, include_hidden))?
+        } else {
+            db.with_reader(|conn| {
+                SearchService::search_with_key_and_hidden(conn, &query, limit, None, include_hidden)
+            })?
+        };
+        search_res.map_err(|e| match e {
+            StorageError::Validation(msg) => msg,
+            StorageError::SearchError(_) | StorageError::Database(_) => {
+                "Unable to search notes.".to_string()
+            }
+            other => other.user_friendly_message(),
+        })
     })
+    .await
+    .map_err(|e| format!("Search task failed: {e}"))?
 }
 
 /// Diagnoses search index health, trigger status, and consistency (Phase 13, Task 10).
@@ -758,43 +762,75 @@ pub fn rebuild_search_index(
 }
 
 /// Adds a file as an attachment to a note (Phase 7, Task 8; Phase 12, Task 10).
-/// Validates input, delegates to AttachmentService with encryption if active, and returns a sanitized AttachmentMetadataDto.
+/// Validates input, stages/encrypts outside DB locks, and returns a sanitized AttachmentMetadataDto.
 #[tauri::command]
-pub fn add_attachment(
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
+pub async fn add_attachment(
+    app: tauri::AppHandle,
     note_id: String,
     source_path: String,
 ) -> Result<AttachmentMetadataDto, String> {
-    let trimmed_note_id = note_id.trim();
+    let trimmed_note_id = note_id.trim().to_string();
     if trimmed_note_id.is_empty() {
         return Err("Note ID cannot be empty.".to_string());
     }
-    let trimmed_source = source_path.trim();
+    let trimmed_source = source_path.trim().to_string();
     if trimmed_source.is_empty() {
         return Err("Source file path cannot be empty.".to_string());
     }
 
-    let dek = get_active_dek(&session)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let dek = get_active_dek(&session)?;
 
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-    let storage = AttachmentStorage::new((*paths).clone());
-    let src = std::path::Path::new(trimmed_source);
+        // 1. Validate note eligibility briefly under the reader connection.
+        db.with_reader(|conn| {
+            AttachmentRepository::verify_note_eligible(conn, &trimmed_note_id)
+                .map_err(|e| e.user_friendly_message())
+        })??;
 
-    let attachment = AttachmentService::add_attachment_with_key(
-        &conn,
-        &storage,
-        trimmed_note_id,
-        src,
-        dek.as_ref(),
-    )
-    .map_err(|e| e.user_friendly_message())?;
+        // 2. Copy/encrypt file to managed storage without holding any database lock.
+        let storage = AttachmentStorage::new((*paths).clone());
+        let src = std::path::Path::new(&trimmed_source);
+        let stored = storage
+            .store_file_with_key(&trimmed_note_id, src, dek.as_ref())
+            .map_err(|e| e.user_friendly_message())?;
 
-    Ok(AttachmentMetadataDto::from(attachment))
+        // 3. Re-verify eligibility and insert metadata under a short write lock.
+        let create_dto = crate::storage::models::CreateAttachmentDto {
+            note_id: trimmed_note_id.clone(),
+            file_name: stored.original_name,
+            relative_path: stored.relative_path.clone(),
+            mime_type: stored.mime_type,
+            file_size: stored.file_size as i64,
+        };
+
+        let insert_res = (|| -> Result<crate::storage::models::Attachment, AttachmentError> {
+            let conn = db.conn.lock().map_err(|_| {
+                AttachmentError::FileOperationFailed(
+                    "Database connection is unavailable.".to_string(),
+                )
+            })?;
+            AttachmentRepository::verify_note_eligible(&conn, &trimmed_note_id)?;
+            Ok(AttachmentRepository::create_with_key(
+                &conn,
+                create_dto,
+                dek.as_ref(),
+            )?)
+        })();
+
+        match insert_res {
+            Ok(attachment) => Ok(AttachmentMetadataDto::from(attachment)),
+            Err(err) => {
+                let _ = storage.remove_file(&stored.relative_path);
+                Err(err.user_friendly_message())
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("Add attachment task failed: {e}"))?
 }
 
 /// Lists all attachments for a specific note (Phase 7, Task 8; Phase 12, Task 10).
@@ -851,68 +887,82 @@ pub fn remove_attachment(
 }
 
 /// Opens an attachment using the operating system's default viewer via the approved Tauri opener (Phase 7, Task 8; Phase 12, Task 10).
-/// Resolves and validates the safe managed path (decrypting on-the-fly to a temporary file if encrypted).
+/// Resolves and validates the safe managed path (decrypting on-the-fly to a temporary file outside DB locks if encrypted).
 #[tauri::command]
-pub fn open_attachment(
+pub async fn open_attachment(
     app: tauri::AppHandle,
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
     id: String,
 ) -> Result<(), String> {
-    let trimmed_id = id.trim();
+    let trimmed_id = id.trim().to_string();
     if trimmed_id.is_empty() {
         return Err("Attachment ID cannot be empty.".to_string());
     }
 
-    let dek = get_active_dek(&session)?;
+    let safe_path = tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let dek = get_active_dek(&session)?;
 
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-    let storage = AttachmentStorage::new((*paths).clone());
+        let attachment = db.with_reader(|conn| {
+            AttachmentService::get_attachment_with_key(conn, &trimmed_id, dek.as_ref())
+                .map_err(|e| e.user_friendly_message())
+        })??;
 
-    let safe_path = AttachmentService::get_attachment_for_open_with_key(
-        &conn,
-        &storage,
-        trimmed_id,
-        dek.as_ref(),
-    )
-    .map_err(|e| e.user_friendly_message())?;
+        let storage = AttachmentStorage::new((*paths).clone());
+        let path = AttachmentService::prepare_attachment_for_open(
+            &attachment,
+            &storage,
+            dek.as_ref(),
+        )
+        .map_err(|e| e.user_friendly_message())?;
 
-    app.opener()
-        .open_path(safe_path.to_string_lossy(), None::<&str>)
-        .map_err(|e| AttachmentError::OpenFailed(e.to_string()).user_friendly_message())?;
+        app.opener()
+            .open_path(path.to_string_lossy(), None::<&str>)
+            .map_err(|e| AttachmentError::OpenFailed(e.to_string()).user_friendly_message())?;
 
-    Ok(())
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| format!("Open attachment task failed: {e}"))?;
+
+    safe_path
 }
 
 /// Largest image the in-app preview will load into memory.
 const MAX_IMAGE_PREVIEW_BYTES: u64 = 25 * 1024 * 1024;
 
 /// Returns the raw bytes of an image attachment so the note preview can display it inline.
-/// Encrypted attachments are decrypted in memory only. Non-image files are refused.
+/// Encrypted attachments are decrypted in memory only outside DB locks. Non-image files are refused.
 #[tauri::command]
-pub fn read_attachment_image(
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
+pub async fn read_attachment_image(
+    app: tauri::AppHandle,
     id: String,
 ) -> Result<tauri::ipc::Response, String> {
-    let dek = get_active_dek(&session)?;
-    let storage = AttachmentStorage::new((*paths).clone());
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let dek = get_active_dek(&session)?;
 
-    let bytes = db.with_reader(|conn| {
-        AttachmentService::read_image_attachment_bytes_with_key(
-            conn,
+        let attachment = db.with_reader(|conn| {
+            AttachmentService::get_attachment_with_key(conn, &id, dek.as_ref())
+                .map_err(|e| e.user_friendly_message())
+        })??;
+
+        let storage = AttachmentStorage::new((*paths).clone());
+        AttachmentService::read_image_attachment_bytes_from_record(
+            &attachment,
             &storage,
-            &id,
             dek.as_ref(),
             MAX_IMAGE_PREVIEW_BYTES,
         )
         .map_err(|e| e.user_friendly_message())
-    })??;
+    })
+    .await
+    .map_err(|e| format!("Read image attachment task failed: {e}"))??;
 
     Ok(tauri::ipc::Response::new(bytes))
 }
@@ -938,19 +988,24 @@ pub fn get_attachment_count(
 
 /// Inspects attachment consistency and detects orphaned or missing files (Phase 7, Task 21).
 #[tauri::command]
-pub fn check_attachment_consistency(
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
+pub async fn check_attachment_consistency(
+    app: tauri::AppHandle,
 ) -> Result<AttachmentConsistencyReport, String> {
-    let _dek = get_active_dek(&session)?;
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-    let storage = AttachmentStorage::new((*paths).clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let _dek = get_active_dek(&session)?;
+        let storage = AttachmentStorage::new((*paths).clone());
 
-    AttachmentService::check_consistency(&conn, &storage).map_err(|e| e.user_friendly_message())
+        db.with_reader(|conn| {
+            AttachmentService::check_consistency(conn, &storage)
+                .map_err(|e| e.user_friendly_message())
+        })?
+    })
+    .await
+    .map_err(|e| format!("Attachment consistency check task failed: {e}"))?
 }
 
 /// Cleans up abandoned temporary staging files left behind by interrupted operations (Phase 7, Task 21).
@@ -985,19 +1040,25 @@ pub fn retry_note_attachment_cleanup(
 
 /// Removes only managed attachment files that have no matching database record.
 #[tauri::command]
-pub fn cleanup_unreferenced_attachment_files(
-    db: State<'_, Database>,
-    paths: State<'_, StoragePaths>,
-    session: State<'_, CryptoSession>,
+pub async fn cleanup_unreferenced_attachment_files(
+    app: tauri::AppHandle,
 ) -> Result<usize, String> {
-    let _dek = get_active_dek(&session)?;
-    let conn = db
-        .conn
-        .lock()
-        .map_err(|_| "Database connection is unavailable.".to_string())?;
-    let storage = AttachmentStorage::new((*paths).clone());
-    AttachmentService::cleanup_unreferenced_files(&conn, &storage)
-        .map_err(|error| error.user_friendly_message())
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let db = app.state::<Database>();
+        let paths = app.state::<StoragePaths>();
+        let session = app.state::<CryptoSession>();
+        let _dek = get_active_dek(&session)?;
+        let conn = db
+            .conn
+            .lock()
+            .map_err(|_| "Database connection is unavailable.".to_string())?;
+        let storage = AttachmentStorage::new((*paths).clone());
+        AttachmentService::cleanup_unreferenced_files(&conn, &storage)
+            .map_err(|error| error.user_friendly_message())
+    })
+    .await
+    .map_err(|e| format!("Cleanup attachment files task failed: {e}"))?
 }
 
 /// Resolves an internal link target by its stable note ID (Phase 9, Task 9; Phase 12, Task 12).
@@ -1022,31 +1083,37 @@ pub fn resolve_link_target(
 
 /// Discovers incoming links / backlinks pointing to the target note ID (Phase 9, Task 14; Phase 12, Task 12).
 #[tauri::command]
-pub fn get_backlinks(
-    db: State<'_, Database>,
-    session: State<'_, CryptoSession>,
-    search_cache: State<'_, EncryptedSearchCache>,
+pub async fn get_backlinks(
+    app: tauri::AppHandle,
     target_note_id: String,
     include_hidden: Option<bool>,
 ) -> Result<Vec<BacklinkItem>, String> {
-    let dek = get_active_dek(&session)?;
-    let include_hidden = include_hidden.unwrap_or(false);
-    if let Some(ref key) = dek {
-        return db.with_reader(|conn| {
-            search_cache
-                .get_backlinks(conn, key, &target_note_id, include_hidden)
-                .map_err(|e| e.user_friendly_message())
-        })?;
-    }
-    db.with_reader(|conn| {
-        InternalLinkService::get_backlinks_with_options_and_key(
-            conn,
-            &target_note_id,
-            include_hidden,
-            None,
-        )
-        .map_err(|e| e.user_friendly_message())
-    })?
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let db = app.state::<Database>();
+        let session = app.state::<CryptoSession>();
+        let search_cache = app.state::<EncryptedSearchCache>();
+        let dek = get_active_dek(&session)?;
+        let include_hidden = include_hidden.unwrap_or(false);
+        if let Some(ref key) = dek {
+            return db.with_reader(|conn| {
+                search_cache
+                    .get_backlinks(conn, key, &target_note_id, include_hidden)
+                    .map_err(|e| e.user_friendly_message())
+            })?;
+        }
+        db.with_reader(|conn| {
+            InternalLinkService::get_backlinks_with_options_and_key(
+                conn,
+                &target_note_id,
+                include_hidden,
+                None,
+            )
+            .map_err(|e| e.user_friendly_message())
+        })?
+    })
+    .await
+    .map_err(|e| format!("Backlinks task failed: {e}"))?
 }
 
 /// Flushes committed SQLite WAL pages to disk and checkpoints the database (Phase 13, Task 19).

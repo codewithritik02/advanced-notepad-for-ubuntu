@@ -201,22 +201,17 @@ impl AttachmentService {
         id: &str,
         dek: Option<&SecretBytes>,
     ) -> Result<PathBuf, AttachmentError> {
-        let trimmed_id = id.trim();
-        if trimmed_id.is_empty() {
-            return Err(AttachmentError::InvalidRequest(
-                "Attachment ID cannot be empty".to_string(),
-            ));
-        }
+        let attachment = Self::get_attachment_with_key(conn, id, dek)?;
+        Self::prepare_attachment_for_open(&attachment, storage, dek)
+    }
 
-        let attachment = match AttachmentRepository::get_by_id_with_key(conn, trimmed_id, dek)? {
-            Some(att) => att,
-            None => {
-                return Err(AttachmentError::AttachmentNotFound(format!(
-                    "Attachment with id '{trimmed_id}' not found"
-                )))
-            }
-        };
-
+    /// Validates, resolves, and (if encrypted) decrypts an already-fetched attachment record
+    /// without holding any database lock.
+    pub fn prepare_attachment_for_open(
+        attachment: &Attachment,
+        storage: &AttachmentStorage,
+        dek: Option<&SecretBytes>,
+    ) -> Result<PathBuf, AttachmentError> {
         // Enforce executable blocking policy: never execute or open untrusted executables
         if AttachmentStorage::is_executable_extension(&attachment.file_name) {
             return Err(AttachmentError::ExecutableBlocked(
@@ -227,7 +222,7 @@ impl AttachmentService {
         let safe_path = storage.resolve_safe_path(&attachment.relative_path)?;
         if !safe_path.exists() {
             return Err(AttachmentError::ManagedFileMissing(
-                attachment.relative_path,
+                attachment.relative_path.clone(),
             ));
         }
 
@@ -288,7 +283,9 @@ impl AttachmentService {
             match std::fs::File::open(&safe_path) {
                 Ok(_) => Ok(safe_path),
                 Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                    Err(AttachmentError::PermissionDenied(attachment.relative_path))
+                    Err(AttachmentError::PermissionDenied(
+                        attachment.relative_path.clone(),
+                    ))
                 }
                 Err(e) => Err(AttachmentError::FileOperationFailed(format!(
                     "Failed to access attachment file: {e}"
@@ -311,20 +308,18 @@ impl AttachmentService {
         dek: Option<&SecretBytes>,
         max_bytes: u64,
     ) -> Result<Vec<u8>, AttachmentError> {
-        let trimmed_id = id.trim();
-        if trimmed_id.is_empty() {
-            return Err(AttachmentError::InvalidRequest(
-                "Attachment ID cannot be empty".to_string(),
-            ));
-        }
+        let attachment = Self::get_attachment_with_key(conn, id, dek)?;
+        Self::read_image_attachment_bytes_from_record(&attachment, storage, dek, max_bytes)
+    }
 
-        let attachment = AttachmentRepository::get_by_id_with_key(conn, trimmed_id, dek)?
-            .ok_or_else(|| {
-                AttachmentError::AttachmentNotFound(format!(
-                    "Attachment with id '{trimmed_id}' not found"
-                ))
-            })?;
-
+    /// Reads and (if encrypted) decrypts an already-fetched image attachment in memory without
+    /// holding any database lock.
+    pub fn read_image_attachment_bytes_from_record(
+        attachment: &Attachment,
+        storage: &AttachmentStorage,
+        dek: Option<&SecretBytes>,
+        max_bytes: u64,
+    ) -> Result<Vec<u8>, AttachmentError> {
         if attachment.file_size < 0 || attachment.file_size as u64 > max_bytes {
             return Err(AttachmentError::FileTooLarge {
                 size_bytes: attachment.file_size.max(0) as u64,
@@ -335,7 +330,7 @@ impl AttachmentService {
         let safe_path = storage.resolve_safe_path(&attachment.relative_path)?;
         if !safe_path.exists() {
             return Err(AttachmentError::ManagedFileMissing(
-                attachment.relative_path,
+                attachment.relative_path.clone(),
             ));
         }
 
