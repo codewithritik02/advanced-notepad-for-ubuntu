@@ -10,6 +10,7 @@ export interface NotebookContextMenuProps {
   /** False when the notebook already sits at the maximum nesting depth. */
   canCreateChild?: boolean;
   onClose: () => void;
+  onFocus?: (notebook: Notebook) => void;
   onNewNote?: (notebook: Notebook) => void;
   onNewChild: (notebook: Notebook) => void;
   onMove?: (notebook: Notebook) => void;
@@ -17,6 +18,15 @@ export interface NotebookContextMenuProps {
   onDelete: (notebook: Notebook) => void;
   onExport?: (notebook: Notebook) => void;
 }
+
+const FocusIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M15 3h6v6" />
+    <path d="M9 21H3v-6" />
+    <path d="M21 3l-7 7" />
+    <path d="M3 21l7-7" />
+  </svg>
+);
 
 const NewNoteIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -71,6 +81,7 @@ export const NotebookContextMenu: React.FC<NotebookContextMenuProps> = ({
   notebook,
   canCreateChild = true,
   onClose,
+  onFocus,
   onNewNote,
   onNewChild,
   onMove,
@@ -104,8 +115,8 @@ export const NotebookContextMenu: React.FC<NotebookContextMenuProps> = ({
   }, [onClose]);
 
   // Adjust position so context menu doesn't overflow screen bounds
-  const menuWidth = 180;
-  const menuHeight = 185;
+  const menuWidth = 190;
+  const menuHeight = onFocus ? 215 : 185;
   const adjustedX = Math.min(x, window.innerWidth - menuWidth - 8);
   const adjustedY = Math.min(y, window.innerHeight - menuHeight - 8);
 
@@ -125,6 +136,21 @@ export const NotebookContextMenu: React.FC<NotebookContextMenuProps> = ({
           {notebook.name}
         </span>
       </div>
+
+      {onFocus && (
+        <button
+          type="button"
+          className="notebook-context-menu-item"
+          onClick={() => {
+            onClose();
+            onFocus(notebook);
+          }}
+          role="menuitem"
+        >
+          <span className="context-menu-icon"><FocusIcon /></span>
+          <span className="context-menu-label">Focus here</span>
+        </button>
+      )}
 
       {onNewNote && (
         <button

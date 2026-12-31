@@ -3,16 +3,39 @@ import type { Notebook, NotebookTreeNode } from "../types";
 
 export interface NotebookTreeItemProps {
   node: NotebookTreeNode;
+  displayDepth?: number;
   selectedNotebookId?: string | null;
   expandedNotebookIds: Set<string>;
   onToggleExpand: (notebookId: string) => void;
   onSelectNotebook: (notebookId: string) => void;
+  onFocusNotebook?: (notebookId: string) => void;
   onContextMenu?: (e: React.MouseEvent, notebook: Notebook) => void;
   onCreateChild?: (parentId: string, parentName: string) => void;
   onRename?: (notebook: Notebook) => void;
   onDelete?: (notebook: Notebook) => void;
   onDropNote?: (noteId: string, destinationNotebookId: string | null) => void;
 }
+
+const MAX_VISUAL_INDENT_DEPTH = 4;
+const BASE_INDENT_PX = 6;
+const INDENT_STEP_PX = 10;
+
+const FocusIcon = () => (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M15 3h6v6" />
+    <path d="M21 3l-7 7" />
+    <path d="M10 14H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5" />
+  </svg>
+);
 
 const ChevronIcon = ({ isExpanded }: { isExpanded: boolean }) => (
   <svg
@@ -82,10 +105,12 @@ const TrashIcon = () => (
 
 export const NotebookTreeItem: React.FC<NotebookTreeItemProps> = ({
   node,
+  displayDepth,
   selectedNotebookId,
   expandedNotebookIds,
   onToggleExpand,
   onSelectNotebook,
+  onFocusNotebook,
   onContextMenu,
   onCreateChild,
   onRename,
@@ -143,12 +168,16 @@ export const NotebookTreeItem: React.FC<NotebookTreeItemProps> = ({
     }
   };
 
-  // Indentation per depth level
-  const paddingLeft = 8 + node.depth * 14;
+  // Compact, capped indentation so deeply nested folders stay readable
+  const effectiveDepth = displayDepth ?? node.depth;
+  const cappedDepth = Math.min(effectiveDepth, MAX_VISUAL_INDENT_DEPTH);
+  const paddingLeft = BASE_INDENT_PX + cappedDepth * INDENT_STEP_PX;
+  const isIndentCapped = effectiveDepth >= MAX_VISUAL_INDENT_DEPTH;
 
   return (
     <li
       role="treeitem"
+      aria-level={node.depth + 1}
       aria-expanded={hasChildren ? isExpanded : undefined}
       aria-selected={isSelected}
       className="notebook-tree-li"
@@ -215,8 +244,20 @@ export const NotebookTreeItem: React.FC<NotebookTreeItemProps> = ({
           </span>
         )}
 
-        {/* Row Actions (visible on hover / focus) */}
+        {/* Row Actions (overlay on hover / focus so idle rows lose zero width) */}
         <div className="notebook-tree-actions" onClick={(e) => e.stopPropagation()}>
+          {hasChildren && onFocusNotebook && (
+            <button
+              type="button"
+              className="notebook-tree-action-btn action-focus"
+              onClick={() => onFocusNotebook(node.id)}
+              title="Focus this folder (show at full width)"
+              aria-label={`Focus ${node.name}`}
+              tabIndex={-1}
+            >
+              <FocusIcon />
+            </button>
+          )}
           {onRename && (
             <button
               type="button"
@@ -246,15 +287,21 @@ export const NotebookTreeItem: React.FC<NotebookTreeItemProps> = ({
 
       {/* Render Nested Children if Expanded */}
       {hasChildren && isExpanded && (
-        <ul className="notebook-tree-children" role="group">
+        <ul
+          className={`notebook-tree-children${isIndentCapped ? " is-indent-capped" : ""}`}
+          data-guide-depth={isIndentCapped ? undefined : cappedDepth}
+          role="group"
+        >
           {node.children.map((child) => (
             <NotebookTreeItem
               key={child.id}
               node={child}
+              displayDepth={effectiveDepth + 1}
               selectedNotebookId={selectedNotebookId}
               expandedNotebookIds={expandedNotebookIds}
               onToggleExpand={onToggleExpand}
               onSelectNotebook={onSelectNotebook}
+              onFocusNotebook={onFocusNotebook}
               onContextMenu={onContextMenu}
               onCreateChild={onCreateChild}
               onRename={onRename}
