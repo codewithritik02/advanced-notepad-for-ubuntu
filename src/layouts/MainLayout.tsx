@@ -73,9 +73,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     [clearTimer],
   );
 
+  const cleanupWindowListenersRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     return () => {
       clearTimer();
+      cleanupWindowListenersRef.current?.();
+      cleanupWindowListenersRef.current = null;
       const drag = dragStateRef.current;
       if (drag?.rafId !== null && drag?.rafId !== undefined) {
         window.cancelAnimationFrame(drag.rafId);
@@ -107,28 +111,10 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) reveal(false);
   };
 
-  // Zero-rerender drag resizing: mutates the CSS variable inside rAF during pointermove
-  // and commits the final clamped width to React/storage only on pointerup.
-  const handleResizePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!isSidebarPinned || !onSidebarWidthChange || event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const startWidth = sidebarPaneRef.current?.getBoundingClientRect().width ?? sidebarWidth;
-    dragStateRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth,
-      latestWidth: clampSidebarWidth(startWidth, window.innerWidth),
-      rafId: null,
-    };
-    document.documentElement.dataset.sidebarResizing = "true";
-    setIsResizing(true);
-  };
-
-  const handleResizePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+  const applyDragMove = useCallback((clientX: number) => {
     const drag = dragStateRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const nextWidth = clampSidebarWidth(drag.startWidth + (event.clientX - drag.startX), window.innerWidth);
+    if (!drag) return;
+    const nextWidth = clampSidebarWidth(drag.startWidth + (clientX - drag.startX), window.innerWidth);
     drag.latestWidth = nextWidth;
     if (drag.rafId !== null) return;
     drag.rafId = window.requestAnimationFrame(() => {
@@ -137,11 +123,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
       current.rafId = null;
       sidebarPaneRef.current?.style.setProperty("--sidebar-expanded-width", `${current.latestWidth}px`);
     });
-  };
+  }, []);
 
-  const finishResize = (event: React.PointerEvent<HTMLDivElement>) => {
+  const finishResize = useCallback((pointerId?: number) => {
     const drag = dragStateRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag || (pointerId !== undefined && drag.pointerId !== pointerId)) return;
+    cleanupWindowListenersRef.current?.();
+    cleanupWindowListenersRef.current = null;
     if (drag.rafId !== null) {
       window.cancelAnimationFrame(drag.rafId);
     }
@@ -152,6 +140,57 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
     sidebarPaneRef.current?.style.setProperty("--sidebar-expanded-width", `${finalWidth}px`);
     window.dispatchEvent(new Event("notepad:sidebar-resize-end"));
     onSidebarWidthChange?.(finalWidth);
+  }, [onSidebarWidthChange]);
+
+  // Zero-rerender drag resizing: attaches listeners to window so rapid pointer movement
+  // never drops even if pointer capture fails or leaves the 6px sash on WebKitGTK/Chromium.
+  const handleResizePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!isSidebarPinned || !onSidebarWidthChange || event.button !== 0) return;
+    event.preventDefault();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Window listeners below handle movement and release reliably.
+    }
+    const pointerId = event.pointerId;
+    const startWidth = sidebarPaneRef.current?.getBoundingClientRect().width ?? sidebarWidth;
+    dragStateRef.current = {
+      pointerId,
+      startX: event.clientX,
+      startWidth,
+      latestWidth: clampSidebarWidth(startWidth, window.innerWidth),
+      rafId: null,
+    };
+    document.documentElement.dataset.sidebarResizing = "true";
+    setIsResizing(true);
+
+    cleanupWindowListenersRef.current?.();
+    const onWinMove = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      applyDragMove(e.clientX);
+    };
+    const onWinEnd = (e: PointerEvent) => {
+      finishResize(e.pointerId);
+    };
+    const onWinBlur = () => {
+      finishResize();
+    };
+    window.addEventListener("pointermove", onWinMove);
+    window.addEventListener("pointerup", onWinEnd);
+    window.addEventListener("pointercancel", onWinEnd);
+    window.addEventListener("blur", onWinBlur);
+    cleanupWindowListenersRef.current = () => {
+      window.removeEventListener("pointermove", onWinMove);
+      window.removeEventListener("pointerup", onWinEnd);
+      window.removeEventListener("pointercancel", onWinEnd);
+      window.removeEventListener("blur", onWinBlur);
+    };
+  };
+
+  const handleResizePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    applyDragMove(event.clientX);
   };
 
   const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -228,8 +267,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
                 title="Drag to resize sidebar (double-click to reset)"
                 onPointerDown={handleResizePointerDown}
                 onPointerMove={handleResizePointerMove}
-                onPointerUp={finishResize}
-                onPointerCancel={finishResize}
+                onPointerUp={(e) => finishResize(e.pointerId)}
+                onPointerCancel={(e) => finishResize(e.pointerId)}
                 onDoubleClick={() => onResetSidebarWidth?.()}
                 onKeyDown={handleResizeKeyDown}
               />
