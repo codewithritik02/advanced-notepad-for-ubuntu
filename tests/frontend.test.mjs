@@ -5,6 +5,30 @@ import "./robustness.test.mjs";
 import test, { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+function readRustSource(target) {
+  const filePath = target instanceof URL ? fileURLToPath(target) : String(target);
+  const normalized = filePath.replace(/\\/g, "/");
+  if (normalized.endsWith("src-tauri/src/commands/storage.rs") && !fs.existsSync(filePath)) {
+    const dir = filePath.slice(0, -3);
+    return fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith(".rs"))
+      .sort()
+      .map((name) => fs.readFileSync(path.join(dir, name), "utf-8"))
+      .join("\n");
+  }
+  let out = fs.readFileSync(filePath, "utf-8");
+  if (filePath.endsWith(".rs")) {
+    const sibling = filePath.slice(0, -3) + "_tests.rs";
+    if (fs.existsSync(sibling)) {
+      out += "\n" + fs.readFileSync(sibling, "utf-8");
+    }
+  }
+  return out;
+}
 import {
   validateTagName,
   normalizeTagName,
@@ -10212,9 +10236,8 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
           path.resolve("src/features/search/utils.ts"),
           "utf-8"
         );
-        const commandsStorageCode = await fs.readFile(
-          path.resolve("src-tauri/src/commands/storage.rs"),
-          "utf-8"
+        const commandsStorageCode = readRustSource(
+          path.resolve("src-tauri/src/commands/storage.rs")
         );
         const errorsCode = await fs.readFile(
           path.resolve("src-tauri/src/storage/errors.rs"),
@@ -10356,9 +10379,8 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
 
-        const commandsStorage = await fs.readFile(
-          path.resolve("src-tauri/src/commands/storage.rs"),
-          "utf-8"
+        const commandsStorage = readRustSource(
+          path.resolve("src-tauri/src/commands/storage.rs")
         );
         const searchServiceCode = await fs.readFile(
           path.resolve("src-tauri/src/storage/services/search.rs"),
@@ -11732,10 +11754,8 @@ describe("Phase 7: Attachments & Files", () => {
         new URL("../src/services/storage/attachments.ts", import.meta.url),
         "utf8"
       );
-      const commandsFile = fs.readFileSync(
-        new URL("../src-tauri/src/commands/storage.rs", import.meta.url),
-        "utf8"
-      );
+      const commandsFile = readRustSource(
+        new URL("../src-tauri/src/commands/storage.rs", import.meta.url));
 
       // Frontend storage service takes only ID and invokes open_attachment with { id: id.trim() }
       assert.ok(storageClientFile.includes("openAttachment(id: string): Promise<void>"));
@@ -11801,10 +11821,8 @@ describe("Phase 7: Attachments & Files", () => {
         new URL("../src/services/storage/attachments.ts", import.meta.url),
         "utf8"
       );
-      const commandsFile = fs.readFileSync(
-        new URL("../src-tauri/src/commands/storage.rs", import.meta.url),
-        "utf8"
-      );
+      const commandsFile = readRustSource(
+        new URL("../src-tauri/src/commands/storage.rs", import.meta.url));
 
       // Frontend storage service takes only ID and invokes remove_attachment with { id: id.trim() }
       assert.ok(
@@ -12208,20 +12226,16 @@ describe("Phase 7: Attachments & Files", () => {
 
     it("keeps the legacy delete endpoint soft-only and routes permanent deletion through Trash", async () => {
       const fs = await import("node:fs");
-      const commandsContent = fs.readFileSync(
+      const commandsContent = readRustSource(
         new URL(
           "../src-tauri/src/commands/storage.rs",
           import.meta.url
-        ),
-        "utf8"
-      );
-      const storageContent = fs.readFileSync(
+        ));
+      const storageContent = readRustSource(
         new URL(
           "../src-tauri/src/storage/attachment_storage.rs",
           import.meta.url
-        ),
-        "utf8"
-      );
+        ));
 
       const legacyDeleteBody = commandsContent.match(
         /pub fn delete_note\([\s\S]*?\n\}/
@@ -12268,18 +12282,12 @@ describe("Phase 7: Attachments & Files", () => {
 
     it("verifies backend containment, symlink skip, and temp age threshold safety rules", async () => {
       const fs = await import("node:fs");
-      const storageContent = fs.readFileSync(
-        new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url),
-        "utf8"
-      );
-      const serviceContent = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url),
-        "utf8"
-      );
-      const commandsContent = fs.readFileSync(
-        new URL("../src-tauri/src/commands/storage.rs", import.meta.url),
-        "utf8"
-      );
+      const storageContent = readRustSource(
+        new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url));
+      const serviceContent = readRustSource(
+        new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url));
+      const commandsContent = readRustSource(
+        new URL("../src-tauri/src/commands/storage.rs", import.meta.url));
 
       // 1. Strict directory containment & canonical check
       assert.ok(storageContent.includes("pub fn scan_managed_files"));
@@ -12322,10 +12330,8 @@ describe("Phase 7: Attachments & Files", () => {
   describe("Task 22: Automated Rust and Database Tests Verification", () => {
     it("verifies comprehensive Rust storage test coverage in attachment_storage.rs", async () => {
       const fs = await import("node:fs");
-      const storageCode = fs.readFileSync(
-        new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url),
-        "utf8"
-      );
+      const storageCode = readRustSource(
+        new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url));
 
       // Storage tests coverage
       assert.ok(storageCode.includes("test_task_22_storage_comprehensive_tests"));
@@ -12357,10 +12363,8 @@ describe("Phase 7: Attachments & Files", () => {
 
     it("verifies comprehensive Rust service and security test coverage in services/attachments.rs and integration tests", async () => {
       const fs = await import("node:fs");
-      const serviceCode = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url),
-        "utf8"
-      );
+      const serviceCode = readRustSource(
+        new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url));
       const integrationCode = fs.readFileSync(
         new URL("../src-tauri/tests/storage_integration_test.rs", import.meta.url),
         "utf8"
@@ -12646,10 +12650,8 @@ describe("Phase 7: Attachments & Files", () => {
         new URL("../src/services/storage/types.ts", import.meta.url),
         "utf8"
       );
-      const storageCode = fs.readFileSync(
-        new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url),
-        "utf8"
-      );
+      const storageCode = readRustSource(
+        new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url));
       const repoCode = fs.readFileSync(
         new URL("../src-tauri/src/storage/repositories/attachments.rs", import.meta.url),
         "utf8"
@@ -13619,10 +13621,8 @@ describe("Phase 8: Trash & Recovery", () => {
         new URL("../src-tauri/src/storage/repositories/notes.rs", import.meta.url),
         "utf8"
       );
-      const trashService = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-        "utf8"
-      );
+      const trashService = readRustSource(
+        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
       // Verify soft delete preserves notebook_id
       assert.ok(
@@ -13703,10 +13703,8 @@ describe("Phase 8: Trash & Recovery", () => {
         new URL("../src-tauri/src/storage/repositories/notes.rs", import.meta.url),
         "utf8"
       );
-      const trashService = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-        "utf8"
-      );
+      const trashService = readRustSource(
+        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
       // Verify soft_delete sets deleted_at
       assert.ok(
@@ -13959,14 +13957,10 @@ describe("Phase 8: Trash & Recovery", () => {
   describe("Task 20: Handle Attachments During Trash, Restore, and Permanent Deletion", () => {
     it("verifies soft deletion and restore preserve attachment records and files", async () => {
       const fs = await import("node:fs");
-      const trashService = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-        "utf8"
-      );
-      const attachmentsService = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url),
-        "utf8"
-      );
+      const trashService = readRustSource(
+        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
+      const attachmentsService = readRustSource(
+        new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url));
       const attachmentsRepo = fs.readFileSync(
         new URL("../src-tauri/src/storage/repositories/attachments.rs", import.meta.url),
         "utf8"
@@ -14042,10 +14036,8 @@ describe("Phase 8: Trash & Recovery", () => {
 
     it("verifies permanent deletion coordinates attachment file cleanup and honest reporting", async () => {
       const fs = await import("node:fs");
-      const trashService = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-        "utf8"
-      );
+      const trashService = readRustSource(
+        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
       // Verify permanently_delete_note coordinates file cleanup before removing DB record
       assert.ok(
@@ -14212,10 +14204,8 @@ describe("Phase 8: Trash & Recovery", () => {
         new URL("../src/app/App.tsx", import.meta.url),
         "utf8"
       );
-      const trashService = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-        "utf8"
-      );
+      const trashService = readRustSource(
+        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
       // Verify frontend re-validates note is still in Trash before executing permanent deletion
       assert.ok(
@@ -14286,10 +14276,8 @@ describe("Phase 8: Trash & Recovery", () => {
   describe("Task 22: Add Automated Backend and Database Tests", () => {
     it("verifies comprehensive Rust lifecycle test suites are defined and implemented in trash.rs", async () => {
       const fs = await import("node:fs");
-      const trashService = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-        "utf8"
-      );
+      const trashService = readRustSource(
+        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
       // 1. Soft-delete tests
       assert.ok(
@@ -14332,10 +14320,8 @@ describe("Phase 8: Trash & Recovery", () => {
 
     it("verifies database foreign-key enforcement, cascading, and injection safety coverage", async () => {
       const fs = await import("node:fs");
-      const trashService = fs.readFileSync(
-        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-        "utf8"
-      );
+      const trashService = readRustSource(
+        new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
       // Verify PRAGMA foreign_keys assertion
       assert.ok(
@@ -14903,10 +14889,8 @@ describe("Phase 8: Trash & Recovery", () => {
     describe("1. Data Safety Verification", () => {
       it("verifies ordinary delete is soft-delete, stable IDs are preserved, and active notes cannot be duplicated or corrupted", async () => {
         const fs = await import("node:fs");
-        const trashService = fs.readFileSync(
-          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-          "utf8"
-        );
+        const trashService = readRustSource(
+          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
         const notesRepo = fs.readFileSync(
           new URL("../src-tauri/src/storage/repositories/notes.rs", import.meta.url),
           "utf8"
@@ -14938,10 +14922,8 @@ describe("Phase 8: Trash & Recovery", () => {
 
       it("verifies Empty Trash operates exclusively on trashed notes without touching active survivors", async () => {
         const fs = await import("node:fs");
-        const trashService = fs.readFileSync(
-          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-          "utf8"
-        );
+        const trashService = readRustSource(
+          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
         const notesRepo = fs.readFileSync(
           new URL("../src-tauri/src/storage/repositories/notes.rs", import.meta.url),
           "utf8"
@@ -14964,10 +14946,8 @@ describe("Phase 8: Trash & Recovery", () => {
 
       it("verifies shared notebooks and tags survive permanent deletion of member notes", async () => {
         const fs = await import("node:fs");
-        const trashService = fs.readFileSync(
-          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-          "utf8"
-        );
+        const trashService = readRustSource(
+          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
         // Check backend integration tests specifically verify parent survival
         assert.ok(
@@ -14981,10 +14961,8 @@ describe("Phase 8: Trash & Recovery", () => {
     describe("2. Security and Boundary Enforcement", () => {
       it("verifies all database queries use parameterized SQL without string formatting", async () => {
         const fs = await import("node:fs");
-        const trashService = fs.readFileSync(
-          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-          "utf8"
-        );
+        const trashService = readRustSource(
+          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
         const notesRepo = fs.readFileSync(
           new URL("../src-tauri/src/storage/repositories/notes.rs", import.meta.url),
           "utf8"
@@ -15023,10 +15001,8 @@ describe("Phase 8: Trash & Recovery", () => {
 
       it("verifies backend rejects unauthorized lifecycle transitions and active note permanent deletions", async () => {
         const fs = await import("node:fs");
-        const trashService = fs.readFileSync(
-          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-          "utf8"
-        );
+        const trashService = readRustSource(
+          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
         // Verify checks in permanently_delete_note
         assert.ok(
@@ -15069,10 +15045,8 @@ describe("Phase 8: Trash & Recovery", () => {
     describe("3. Reliability and Fault Tolerance", () => {
       it("verifies missing attachments on disk are handled gracefully without blocking permanent delete", async () => {
         const fs = await import("node:fs");
-        const trashService = fs.readFileSync(
-          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-          "utf8"
-        );
+        const trashService = readRustSource(
+          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
         // remove_note_directory is tolerant of missing directory
         assert.ok(
@@ -15087,10 +15061,8 @@ describe("Phase 8: Trash & Recovery", () => {
 
       it("verifies large trash batches (e.g. 25+ notes) are purged reliably without leaving dangling records", async () => {
         const fs = await import("node:fs");
-        const trashService = fs.readFileSync(
-          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-          "utf8"
-        );
+        const trashService = readRustSource(
+          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
         assert.ok(
           trashService.includes("assert_eq!(empty_batch.deleted_count, 25);"),
@@ -15104,10 +15076,8 @@ describe("Phase 8: Trash & Recovery", () => {
 
       it("verifies restore and permanent deletion are reliable across application restarts", async () => {
         const fs = await import("node:fs");
-        const trashService = fs.readFileSync(
-          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url),
-          "utf8"
-        );
+        const trashService = readRustSource(
+          new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
 
         // Verification of connection drops and reopens simulating application restart
         assert.ok(
@@ -15736,13 +15706,11 @@ describe("Phase 9 - Task 9: Target Resolution by Stable Note ID Tests", () => {
 
   it("verifies Tauri command registration for resolve_link_target in lib.rs and storage.rs", async () => {
     const fs = await import("node:fs");
-    const storageCmdContent = fs.readFileSync(
+    const storageCmdContent = readRustSource(
       new URL(
         "../src-tauri/src/commands/storage.rs",
         import.meta.url
-      ),
-      "utf8"
-    );
+      ));
     assert.ok(storageCmdContent.includes("pub fn resolve_link_target("), "Must define resolve_link_target command");
 
     const libContent = fs.readFileSync(
@@ -16603,10 +16571,8 @@ describe("Phase 9 - Task 14: Implement Incoming Links / Backlinks Tests", () => 
 
   it("verifies Rust backend get_backlinks command and registration", async () => {
     const fs = await import("node:fs");
-    const storageCommands = fs.readFileSync(
-      new URL("../src-tauri/src/commands/storage.rs", import.meta.url),
-      "utf8"
-    );
+    const storageCommands = readRustSource(
+      new URL("../src-tauri/src/commands/storage.rs", import.meta.url));
     const libRs = fs.readFileSync(
       new URL("../src-tauri/src/lib.rs", import.meta.url),
       "utf8"
@@ -24629,10 +24595,8 @@ describe("Phase 12 - Task 12: Implement Application Lock and Unlock Workflows Te
   describe("4. Rust Backend Protected Command Enforcement", () => {
     it("verifies commands/storage.rs guards note-reading, mutation, attachment, and link commands", async () => {
       const fs = await import("node:fs");
-      const storageCommands = fs.readFileSync(
-        new URL("../src-tauri/src/commands/storage.rs", import.meta.url),
-        "utf8"
-      );
+      const storageCommands = readRustSource(
+        new URL("../src-tauri/src/commands/storage.rs", import.meta.url));
 
       // Verify link commands check session and dek
       assert.ok(
@@ -27590,13 +27554,13 @@ describe("Phase 13 Task 11 — Hardened Attachment Storage and File Operations",
   });
 
   it("verifies rust backend enforces sha2 content hashing and executable blocklist", async () => {
-    const storageCode = fs.readFileSync(new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url), "utf-8");
+    const storageCode = readRustSource(new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url));
     assert.ok(storageCode.includes("Sha256::new()"));
     assert.ok(storageCode.includes("BLOCKED_EXECUTABLE_EXTENSIONS"));
     assert.ok(storageCode.includes("is_executable_extension"));
     assert.ok(storageCode.includes("TempFileGuard"));
 
-    const serviceCode = fs.readFileSync(new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url), "utf-8");
+    const serviceCode = readRustSource(new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url));
     assert.ok(serviceCode.includes("AttachmentStorage::is_executable_extension"));
     assert.ok(serviceCode.includes("cleanup_unreferenced_files"));
   });
@@ -27604,7 +27568,7 @@ describe("Phase 13 Task 11 — Hardened Attachment Storage and File Operations",
 
 describe("Phase 13 Task 12 — Make Import and Export Operations Failure-Safe", () => {
   it("verifies import/export limits and failure-safe invariants in backend and frontend contracts", () => {
-    const importExportCode = fs.readFileSync(new URL("../src-tauri/src/storage/services/import_export.rs", import.meta.url), "utf-8");
+    const importExportCode = readRustSource(new URL("../src-tauri/src/storage/services/import_export.rs", import.meta.url));
     
     // Regular file validation
     assert.ok(importExportCode.includes("not a regular file"), "Backend checks is_file() on import candidates");
@@ -27691,13 +27655,13 @@ describe("Phase 13 Task 13 — Harden Backup and Restore Reliability", () => {
 
 describe("Phase 13 Task 14 — Review Trash, Restore, and Permanent Deletion", () => {
   it("verifies backend trash and attachment services enforce traversal defense and cascade contracts", () => {
-    const trashCode = fs.readFileSync(new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url), "utf-8");
+    const trashCode = readRustSource(new URL("../src-tauri/src/storage/services/trash.rs", import.meta.url));
     assert.ok(trashCode.includes("validate_note_id"), "TrashService implements validate_note_id helper");
     assert.ok(trashCode.includes("contains('/') || trimmed_id.contains('\\\\') || trimmed_id.contains(\"..\""), "Rejects traversal characters");
     assert.ok(trashCode.includes("attachment_cleanup_failed"), "Reports attachment cleanup failures honestly");
     assert.ok(trashCode.includes("permanently_delete_note"), "Supports permanent deletion from trash");
 
-    const attStorageCode = fs.readFileSync(new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url), "utf-8");
+    const attStorageCode = readRustSource(new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url));
     assert.ok(attStorageCode.includes("remove_note_directory"), "AttachmentStorage implements remove_note_directory");
     assert.ok(attStorageCode.includes("Invalid note ID for attachment directory"), "Rejects traversal note IDs in attachment cleanup");
 
@@ -27806,12 +27770,12 @@ describe("Phase 13 Task 16 — Validate Unicode, Special Characters, and Unusual
   });
 
   it("verifies backend sanitization preserves Unicode while stripping path traversal and control codes", () => {
-    const importExportCode = fs.readFileSync(new URL("../src-tauri/src/storage/services/import_export.rs", import.meta.url), "utf-8");
+    const importExportCode = readRustSource(new URL("../src-tauri/src/storage/services/import_export.rs", import.meta.url));
     assert.ok(importExportCode.includes("derive_proposed_title"), "Has title derivation");
     assert.ok(importExportCode.includes("sanitize_filename"), "Has filename sanitization");
     assert.ok(importExportCode.includes("Unicode") || importExportCode.includes("unicode_title"), "Handles Unicode in export");
 
-    const attStorageCode = fs.readFileSync(new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url), "utf-8");
+    const attStorageCode = readRustSource(new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url));
     assert.ok(attStorageCode.includes("sanitize_original_filename"), "Has attachment filename sanitization");
     assert.ok(attStorageCode.includes("!c.is_control()"), "Strips control characters while keeping Unicode");
   });
@@ -27827,14 +27791,14 @@ describe("Phase 13 Task 17 — Handle Disk, Permission, and Filesystem Failures"
   });
 
   it("verifies attachment and export write failures protect database atomicity and clean up temporary files", () => {
-    const attCode = fs.readFileSync(new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url), "utf-8");
+    const attCode = readRustSource(new URL("../src-tauri/src/storage/attachment_storage.rs", import.meta.url));
     assert.ok(attCode.includes("TempFileGuard"), "Uses TempFileGuard for attachment write cleanup");
     assert.ok(attCode.includes("InsufficientDiskSpace"), "Detects ENOSPC during attachment write");
 
-    const attServiceCode = fs.readFileSync(new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url), "utf-8");
+    const attServiceCode = readRustSource(new URL("../src-tauri/src/storage/services/attachments.rs", import.meta.url));
     assert.ok(attServiceCode.includes("remove_file"), "Rolls back file if database insert fails");
 
-    const exportCode = fs.readFileSync(new URL("../src-tauri/src/storage/services/import_export.rs", import.meta.url), "utf-8");
+    const exportCode = readRustSource(new URL("../src-tauri/src/storage/services/import_export.rs", import.meta.url));
     assert.ok(exportCode.includes("write_file_atomically"), "Writes export files atomically");
   });
 });
@@ -27894,7 +27858,7 @@ describe("Phase 13 Task 20 — Control Background Work, Cancellation, and Concur
   });
 
   it("verifies cooperative cancellation tokens across import, export, and restore", () => {
-    const importExportCode = fs.readFileSync(new URL("../src-tauri/src/storage/services/import_export.rs", import.meta.url), "utf-8");
+    const importExportCode = readRustSource(new URL("../src-tauri/src/storage/services/import_export.rs", import.meta.url));
     assert.ok(importExportCode.includes("is_operation_cancelled"), "Checks is_operation_cancelled during batch execution");
     assert.ok(importExportCode.includes("ImportItemStatus::Cancelled"), "Marks cancelled items cleanly without committing");
 
@@ -27928,7 +27892,7 @@ describe("Phase 13 Task 21 — Audit Memory, Resource Cleanup, and Long Sessions
 
   it("verifies SQLite memory cache limits and zero temporary file leaks", () => {
     const dbCode = fs.readFileSync(new URL("../src-tauri/src/storage/database.rs", import.meta.url), "utf-8");
-    assert.ok(dbCode.includes("DEFAULT_CACHE_SIZE_KB: i32 = -2000"), "Bounds SQLite page cache to ~2MB");
+    assert.ok(dbCode.includes("DEFAULT_CACHE_SIZE_KB: i32 = -8000"), "Bounds SQLite page cache to ~8MB");
     assert.ok(dbCode.includes("PRAGMA cache_size ="), "Enforces cache_size pragma on connection initialization");
   });
 });
@@ -28892,10 +28856,10 @@ describe("Inline images in notes (Phase 1: preview + insert)", () => {
   it("registers the image-bytes command and keeps it read-only and size-capped", () => {
     const lib = read("src-tauri/src/lib.rs");
     assert.match(lib, /commands::read_attachment_image/);
-    const cmd = read("src-tauri/src/commands/storage.rs");
+    const cmd = readRustSource("src-tauri/src/commands/storage.rs");
     assert.match(cmd, /pub (?:async )?fn read_attachment_image/);
     assert.match(cmd, /MAX_IMAGE_PREVIEW_BYTES/);
-    const svc = read("src-tauri/src/storage/services/attachments.rs");
+    const svc = readRustSource("src-tauri/src/storage/services/attachments.rs");
     assert.match(svc, /decrypt_file_to_vec/);
     assert.match(svc, /detect_image_mime\(&bytes\)\.is_none\(\)/);
   });
@@ -29319,7 +29283,7 @@ describe("Open with Personal Notepad and the Recent list", () => {
     assert.match(lib, /open_files::forward_launch\(&data_dir, &launch_paths\)/);
     assert.match(lib, /commands::process_pending_open_files/);
     assert.match(lib, /open_files::ipc::start_listener/);
-    const rust = read("src-tauri/src/open_files.rs");
+    const rust = readRustSource("src-tauri/src/open_files.rs");
     assert.match(rust, /set_permissions\(&socket, std::fs::Permissions::from_mode\(0o600\)\)/, "the socket is owner-only");
     assert.match(rust, /MAX_MESSAGE_BYTES/);
     // the desktop entry already hands files to the app and advertises text/markdown types
@@ -29337,7 +29301,7 @@ describe("External documents, closing notes and plain-text JSON", () => {
     assert.equal(m.isExternalId("3f2a-uuid"), false);
     assert.equal(m.isExternalId(null), false);
     assert.equal(m.isExternalId(undefined), false);
-    assert.match(read("src-tauri/src/open_files.rs"), /EXTERNAL_ID_PREFIX: &str = "ext-"/, "frontend and backend use the same prefix");
+    assert.match(readRustSource("src-tauri/src/open_files.rs"), /EXTERNAL_ID_PREFIX: &str = "ext-"/, "frontend and backend use the same prefix");
   });
 
   it("never opens a note automatically and keeps external files out of the notes list", () => {
@@ -29369,7 +29333,7 @@ describe("External documents, closing notes and plain-text JSON", () => {
     for (const name of ["list_external_documents", "close_external_document", "open_external_file"]) {
       assert.ok(lib.includes(`commands::${name}`), name);
     }
-    const storage = read("src-tauri/src/commands/storage.rs");
+    const storage = readRustSource("src-tauri/src/commands/storage.rs");
     assert.match(storage, /is_external_id\(&id\)/);
     assert.match(storage, /save_external_note/);
   });
@@ -29380,7 +29344,7 @@ describe("External documents, closing notes and plain-text JSON", () => {
     assert.match(picker, /extensions: \["txt", "md", "markdown", "json"\]/);
     assert.doesNotMatch(picker, /Interchange/);
     assert.doesNotMatch(picker, /All Files/);
-    const rust = read("src-tauri/src/storage/services/import_export.rs");
+    const rust = readRustSource("src-tauri/src/storage/services/import_export.rs");
     assert.match(rust, /"json" => Some\(ImportFormat::Txt\)/, "a .json file is only ever plain text");
   });
 });
