@@ -696,7 +696,7 @@ fn test_unit_10_unsupported_version_handling() {
 // -----------------------------------------------------------------------------
 #[test]
 fn test_unit_11_database_schema_compatibility_rules() {
-    assert_eq!(CURRENT_APP_SCHEMA_VERSION, 8);
+    assert_eq!(CURRENT_APP_SCHEMA_VERSION, 9);
 
     let temp = TempTestDir::new("unit_schema_compat");
     let paths = StoragePaths::from_root(temp.path().to_path_buf());

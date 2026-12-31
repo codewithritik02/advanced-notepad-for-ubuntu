@@ -175,6 +175,15 @@ CREATE INDEX IF NOT EXISTS idx_notes_favorite_visible_list_v2 ON notes(is_favori
 CREATE INDEX IF NOT EXISTS idx_notes_trash_visible_order ON notes(is_deleted, is_hidden, COALESCE(deleted_at, modified_at) DESC, id ASC);
 "#;
 
+/// SQL DDL removing indexes strictly superseded by Migration 008 (Migration 009, index-only).
+pub const MIGRATION_009_DROP_REDUNDANT_INDEXES_SQL: &str = r#"
+DROP INDEX IF EXISTS idx_notes_is_deleted;
+DROP INDEX IF EXISTS idx_notes_list_visible_sort;
+DROP INDEX IF EXISTS idx_notes_notebook_visible_list;
+DROP INDEX IF EXISTS idx_notes_favorite_visible_list;
+DROP INDEX IF EXISTS idx_notes_trash_visible_lifecycle;
+"#;
+
 /// SQL DDL for Note listing and ordering optimization (Phase 13, Task 9)
 pub const NOTE_LIST_INDEXES_SQL: &str = r#"
 -- 1. Covering index for active notes listing and sorting
@@ -189,10 +198,10 @@ CREATE INDEX IF NOT EXISTS idx_notes_favorite_list ON notes(is_favorite, is_dele
 
 /// SQL DDL for visibility-aware covering indexes (applied only once `notes.is_hidden` exists)
 pub const NOTE_LIST_HIDDEN_INDEXES_SQL: &str = r#"
-CREATE INDEX IF NOT EXISTS idx_notes_list_visible_sort ON notes(is_deleted, is_hidden, is_pinned DESC, modified_at DESC);
-CREATE INDEX IF NOT EXISTS idx_notes_notebook_visible_list ON notes(notebook_id, is_deleted, is_hidden, is_pinned DESC, modified_at DESC);
-CREATE INDEX IF NOT EXISTS idx_notes_favorite_visible_list ON notes(is_favorite, is_deleted, is_hidden, is_pinned DESC, modified_at DESC);
-CREATE INDEX IF NOT EXISTS idx_notes_trash_visible_lifecycle ON notes(is_deleted, is_hidden, deleted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_list_visible_sort_v2 ON notes(is_deleted, is_hidden, is_pinned DESC, modified_at DESC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_notes_notebook_visible_list_v2 ON notes(notebook_id, is_deleted, is_hidden, is_pinned DESC, modified_at DESC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_notes_favorite_visible_list_v2 ON notes(is_favorite, is_deleted, is_hidden, is_pinned DESC, modified_at DESC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_notes_trash_visible_order ON notes(is_deleted, is_hidden, COALESCE(deleted_at, modified_at) DESC, id ASC);
 "#;
 
 /// Applies the initial schema to the provided database connection.

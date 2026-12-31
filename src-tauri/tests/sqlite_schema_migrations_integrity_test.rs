@@ -110,7 +110,6 @@ fn fresh_database_has_the_complete_schema_constraints_indexes_and_metadata() {
         "idx_notebooks_parent_id",
         "idx_notes_modified_at",
         "idx_notes_notebook_id",
-        "idx_notes_is_deleted",
         "idx_notes_is_favorite",
         "idx_notes_list_sort",
         "idx_notes_notebook_list",
@@ -120,8 +119,25 @@ fn fresh_database_has_the_complete_schema_constraints_indexes_and_metadata() {
         "idx_notes_deleted_at",
         "idx_notes_trash_lifecycle",
         "idx_notes_is_hidden",
+        "idx_tags_lower_name",
+        "idx_notes_list_visible_sort_v2",
+        "idx_notes_notebook_visible_list_v2",
+        "idx_notes_favorite_visible_list_v2",
+        "idx_notes_trash_visible_order",
     ] {
         assert!(indexes.contains(index), "missing expected index {index}");
+    }
+    for dropped in [
+        "idx_notes_is_deleted",
+        "idx_notes_list_visible_sort",
+        "idx_notes_notebook_visible_list",
+        "idx_notes_favorite_visible_list",
+        "idx_notes_trash_visible_lifecycle",
+    ] {
+        assert!(
+            !indexes.contains(dropped),
+            "expected redundant index {dropped} to be dropped by migration 009"
+        );
     }
 
     let triggers = object_names(&connection, "trigger");
