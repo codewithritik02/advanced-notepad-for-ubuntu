@@ -1,0 +1,279 @@
+/* Unified VS Code–style Virtualized Explorer Tree */
+
+.explorer-tree {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--spacing-xs) 0 var(--spacing-md);
+  outline: none;
+  user-select: none;
+}
+
+.explorer-tree-inner {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.explorer-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  min-height: 28px;
+  padding-right: var(--spacing-sm);
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 28px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background-color var(--transition-fast);
+}
+
+.explorer-row:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.explorer-row.is-selected {
+  background-color: var(--color-surface-selected);
+  color: var(--color-accent-default);
+  font-weight: var(--font-weight-medium);
+}
+
+.explorer-row.is-focused:not(.is-selected) {
+  outline: 1px solid var(--color-accent-default);
+  outline-offset: -1px;
+}
+
+.explorer-row.is-drag-over {
+  background-color: var(--color-accent-subtle);
+  outline: 1px dashed var(--color-accent-default);
+  outline-offset: -1px;
+}
+
+.explorer-row.is-hidden-note {
+  opacity: 0.72;
+}
+
+.explorer-row--section {
+  margin-top: 4px;
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.explorer-row--section:first-child {
+  margin-top: 0;
+}
+
+.explorer-row--status {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-2xs);
+  font-style: italic;
+  cursor: default;
+}
+
+.explorer-row--status.is-error {
+  color: var(--color-danger-default);
+  font-style: normal;
+  cursor: pointer;
+}
+
+.explorer-row--status:hover:not(.is-error) {
+  background: transparent;
+}
+
+.explorer-row--load-more {
+  justify-content: flex-start;
+  color: var(--color-accent-default);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+  width: 100%;
+}
+
+.explorer-row--load-more:disabled {
+  color: var(--color-text-muted);
+  cursor: wait;
+}
+
+/* Subtle VS Code–style vertical indent guides */
+.explorer-row[data-guide-depth]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background-color: var(--color-border-subtle);
+  pointer-events: none;
+}
+
+.explorer-row[data-guide-depth="0"]::before { left: 14px; }
+.explorer-row[data-guide-depth="1"]::before { left: 26px; }
+.explorer-row[data-guide-depth="2"]::before { left: 38px; }
+.explorer-row[data-guide-depth="3"]::before { left: 50px; }
+.explorer-row[data-guide-depth="4"]::before { left: 62px; }
+.explorer-row[data-guide-depth="5"]::before { left: 74px; }
+
+.explorer-chevron-slot {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+}
+
+.explorer-chevron {
+  transition: transform var(--transition-fast);
+}
+
+.explorer-chevron.is-expanded {
+  transform: rotate(90deg);
+}
+
+.explorer-row-icon {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+}
+
+.explorer-row-icon.is-md {
+  color: var(--color-accent-default);
+}
+
+.explorer-row-icon.is-trash {
+  color: var(--color-danger-default);
+}
+
+.explorer-row.is-selected .explorer-row-icon {
+  color: var(--color-accent-default);
+}
+
+.explorer-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explorer-row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.explorer-row:hover .explorer-row-meta,
+.explorer-row:focus-within .explorer-row-meta {
+  visibility: hidden;
+}
+
+.explorer-row--note:hover .explorer-row-meta,
+.explorer-row--note:focus-within .explorer-row-meta {
+  visibility: visible;
+}
+
+.explorer-badge-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+}
+
+.explorer-badge-icon.is-pinned {
+  color: var(--color-accent-default);
+}
+
+.explorer-badge-icon.is-favorite {
+  color: var(--color-warning-default);
+}
+
+.explorer-row-count {
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-surface-active);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.explorer-row-count.is-trash {
+  background-color: var(--color-danger-subtle);
+  color: var(--color-danger-default);
+}
+
+/* Hover-only overlay actions so idle rows never lose label width */
+.explorer-row-actions {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+  background-color: var(--color-surface-hover);
+}
+
+.explorer-row.is-selected .explorer-row-actions {
+  background-color: var(--color-surface-selected);
+}
+
+.explorer-row:hover .explorer-row-actions,
+.explorer-row:focus-within .explorer-row-actions {
+  display: inline-flex;
+}
+
+.explorer-action-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.explorer-action-btn:hover {
+  background-color: var(--color-surface-active);
+  color: var(--color-text-primary);
+}
+
+.explorer-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--color-accent-default);
+  border-radius: var(--radius-xs);
+  background-color: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
