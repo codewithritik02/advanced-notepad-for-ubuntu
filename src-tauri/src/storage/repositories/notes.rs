@@ -317,6 +317,89 @@ impl NoteRepository {
         })
     }
 
+    /// Atomically duplicates an active note (title with " (Copy)", description, content,
+    /// format, notebook placement, hidden status, and all tags) in a single transaction.
+    pub fn duplicate_with_key(
+        conn: &mut Connection,
+        source_id: &str,
+        dek: Option<&SecretBytes>,
+    ) -> Result<Note, StorageError> {
+        let source = Self::get_active_by_id_with_key(conn, source_id, dek)?.ok_or_else(|| {
+            StorageError::NotFound(format!("Active note with id '{source_id}' not found"))
+        })?;
+
+        let suffix = " (Copy)";
+        let suffix_chars = suffix.chars().count();
+        let max_base_chars = crate::storage::limits::MAX_NOTE_TITLE_CHARS.saturating_sub(suffix_chars);
+        let mut base_title = source.title.clone();
+        truncate_chars_in_place(&mut base_title, max_base_chars);
+        let new_title = format!("{base_title}{suffix}");
+
+        let tag_ids: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT tag_id FROM note_tags WHERE note_id = ?1")?;
+            let rows = stmt.query_map(params![source_id], |r| r.get::<_, String>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+
+        let tx = conn.transaction()?;
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let now = chrono::Utc::now().to_rfc3339();
+        let (plain_preview, content_chars) = compute_stored_preview(&source.content);
+        let stored_title = Self::encrypt_field_if_needed(&new_title, &new_id, "title", dek)?;
+        let stored_description = if source.description.is_empty() {
+            String::new()
+        } else {
+            Self::encrypt_field_if_needed(&source.description, &new_id, "description", dek)?
+        };
+        let stored_content = Self::encrypt_field_if_needed(&source.content, &new_id, "content", dek)?;
+        let stored_preview = Self::encrypt_field_if_needed(&plain_preview, &new_id, "preview", dek)?;
+
+        tx.execute(
+            "INSERT INTO notes (
+                id, title, description, content, preview, content_chars, format, notebook_id,
+                created_at, modified_at, is_favorite, is_pinned, is_deleted, deleted_at, is_hidden
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 0, 0, NULL, ?11)",
+            params![
+                new_id,
+                stored_title,
+                stored_description,
+                stored_content,
+                stored_preview,
+                content_chars,
+                source.format,
+                source.notebook_id,
+                now,
+                now,
+                if source.is_hidden { 1 } else { 0 },
+            ],
+        )?;
+
+        for tag_id in &tag_ids {
+            tx.execute(
+                "INSERT INTO note_tags (note_id, tag_id) VALUES (?1, ?2)",
+                params![new_id, tag_id],
+            )?;
+        }
+
+        tx.commit()?;
+
+        Ok(Note {
+            id: new_id,
+            title: new_title,
+            description: source.description,
+            content: source.content,
+            format: source.format,
+            notebook_id: source.notebook_id,
+            created_at: now.clone(),
+            modified_at: now,
+            is_favorite: false,
+            is_pinned: false,
+            is_deleted: false,
+            deleted_at: None,
+            is_hidden: source.is_hidden,
+        })
+    }
+
     pub fn get_by_id(conn: &Connection, id: &str) -> Result<Option<Note>, StorageError> {
         Self::get_by_id_with_key(conn, id, None)
     }

@@ -109,12 +109,19 @@ export const ExportBatchModal: React.FC<ExportBatchModalProps> = ({
     title ||
     (scope.type === "notebook"
       ? `Export Notebook: ${notebookName || "Notebook"}`
+      : scope.type === "unfiled"
+      ? "Export Unfiled Notes"
       : scope.type === "all_notes"
       ? "Export All Notes"
       : "Export Selected Notes");
 
   const defaultBaseName = sanitizeExportFilename(
-    notebookName || (scope.type === "all_notes" ? "all-notes" : "notes-export")
+    notebookName ||
+      (scope.type === "unfiled"
+        ? "unfiled-notes"
+        : scope.type === "all_notes"
+        ? "all-notes"
+        : "notes-export")
   );
 
   const hasMarkdownNotes = preview?.notes.some((n) => n.format === "md") ?? false;

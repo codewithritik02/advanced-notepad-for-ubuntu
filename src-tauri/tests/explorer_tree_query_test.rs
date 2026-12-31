@@ -3,12 +3,13 @@ mod common;
 use common::TestAppDir;
 use personal_notepad_lib::storage::crypto::SecretBytes;
 use personal_notepad_lib::storage::models::{
-    CreateNoteDto, CreateNotebookDto, TreeNotesQueryOptions, TreeSortOrder,
+    CreateNoteDto, CreateNotebookDto, ExportScope, TreeNotesQueryOptions, TreeSortOrder,
 };
 use personal_notepad_lib::storage::repositories::{
     NoteRepository, NotebookRepository, TagRepository,
 };
-use personal_notepad_lib::storage::{init_connection, run_migrations};
+use personal_notepad_lib::storage::services::ImportExportService;
+use personal_notepad_lib::storage::{init_connection, run_migrations, MAX_NOTE_TITLE_CHARS};
 use rusqlite::{params, Connection};
 
 fn open_test_db() -> (TestAppDir, Connection) {
@@ -357,4 +358,145 @@ fn tree_queries_use_existing_covering_indexes_without_full_table_scan() {
             "Unexpected temp B-TREE sort for '{name}': {joined}"
         );
     }
+}
+
+#[test]
+fn duplicate_note_copies_fields_tags_hidden_and_respects_encryption_and_title_limit() {
+    let (_dir, mut conn) = open_test_db();
+    let dek = SecretBytes::new(vec![9u8; 32]);
+    let nb = NotebookRepository::create(
+        &conn,
+        CreateNotebookDto {
+            name: "Specs".to_string(),
+            parent_id: None,
+        },
+    )
+    .unwrap();
+    let tag = TagRepository::create(&conn, "spec").unwrap();
+
+    let source = NoteRepository::create_with_key(
+        &conn,
+        CreateNoteDto {
+            title: Some("Design Doc".to_string()),
+            description: Some("<b>Key</b> summary".to_string()),
+            content: Some("Full body content".to_string()),
+            format: Some("md".to_string()),
+            notebook_id: Some(nb.id.clone()),
+            is_favorite: Some(true),
+            is_pinned: Some(true),
+        },
+        Some(&dek),
+    )
+    .unwrap();
+    conn.execute("UPDATE notes SET is_hidden = 1 WHERE id = ?1", params![source.id]).unwrap();
+    TagRepository::add_tag_to_note(&conn, &source.id, &tag.id).unwrap();
+
+    let dup = NoteRepository::duplicate_with_key(&mut conn, &source.id, Some(&dek)).unwrap();
+    assert_ne!(dup.id, source.id);
+    assert_eq!(dup.title, "Design Doc (Copy)");
+    assert_eq!(dup.description, "<b>Key</b> summary");
+    assert_eq!(dup.content, "Full body content");
+    assert_eq!(dup.format, "md");
+    assert_eq!(dup.notebook_id.as_deref(), Some(nb.id.as_str()));
+    assert!(!dup.is_favorite, "Duplicate should not copy favorite flag");
+    assert!(!dup.is_pinned, "Duplicate should not copy pinned flag");
+    assert!(dup.is_hidden, "Duplicate must preserve hidden status");
+
+    let dup_tags = TagRepository::get_tags_for_note(&conn, &dup.id).unwrap();
+    assert_eq!(dup_tags.len(), 1);
+    assert_eq!(dup_tags[0].id, tag.id);
+
+    // Ensure re-reading encrypted duplicate roundtrips cleanly
+    let fetched = NoteRepository::get_by_id_with_key(&conn, &dup.id, Some(&dek))
+        .unwrap()
+        .expect("duplicate exists");
+    assert_eq!(fetched.title, "Design Doc (Copy)");
+    assert_eq!(fetched.description, "<b>Key</b> summary");
+    assert_eq!(fetched.content, "Full body content");
+
+    // Verify 500-char title never overflows validation
+    let long_title = "T".repeat(MAX_NOTE_TITLE_CHARS);
+    let long_src = NoteRepository::create_with_key(
+        &conn,
+        CreateNoteDto {
+            title: Some(long_title),
+            description: None,
+            content: Some("x".to_string()),
+            format: Some("txt".to_string()),
+            notebook_id: None,
+            is_favorite: None,
+            is_pinned: None,
+        },
+        None,
+    )
+    .unwrap();
+    let long_dup = NoteRepository::duplicate_with_key(&mut conn, &long_src.id, None).unwrap();
+    assert_eq!(long_dup.title.chars().count(), MAX_NOTE_TITLE_CHARS);
+    assert!(long_dup.title.ends_with(" (Copy)"));
+
+    // Trashed notes cannot be duplicated
+    NoteRepository::soft_delete(&conn, &long_src.id).unwrap();
+    assert!(NoteRepository::duplicate_with_key(&mut conn, &long_src.id, None).is_err());
+}
+
+#[test]
+fn export_scope_unfiled_resolves_only_active_unfiled_notes() {
+    let (_dir, conn) = open_test_db();
+    let nb = NotebookRepository::create(
+        &conn,
+        CreateNotebookDto {
+            name: "Filed".to_string(),
+            parent_id: None,
+        },
+    )
+    .unwrap();
+
+    let n_unfiled = NoteRepository::create(
+        &conn,
+        CreateNoteDto {
+            title: Some("Loose 1".to_string()),
+            description: None,
+            content: Some("hello".to_string()),
+            format: Some("txt".to_string()),
+            notebook_id: None,
+            is_favorite: None,
+            is_pinned: None,
+        },
+    )
+    .unwrap();
+    let n_trashed_unfiled = NoteRepository::create(
+        &conn,
+        CreateNoteDto {
+            title: Some("Trashed Loose".to_string()),
+            description: None,
+            content: Some("gone".to_string()),
+            format: Some("txt".to_string()),
+            notebook_id: None,
+            is_favorite: None,
+            is_pinned: None,
+        },
+    )
+    .unwrap();
+    NoteRepository::soft_delete(&conn, &n_trashed_unfiled.id).unwrap();
+
+    NoteRepository::create(
+        &conn,
+        CreateNoteDto {
+            title: Some("In Notebook".to_string()),
+            description: None,
+            content: Some("filed".to_string()),
+            format: Some("txt".to_string()),
+            notebook_id: Some(nb.id),
+            is_favorite: None,
+            is_pinned: None,
+        },
+    )
+    .unwrap();
+
+    let preview = ImportExportService::resolve_export_selection(&conn, &ExportScope::Unfiled).unwrap();
+    assert_eq!(preview.total_included, 1);
+    assert_eq!(preview.skipped_trashed_count, 1);
+    assert_eq!(preview.total_requested, 2);
+    assert_eq!(preview.included_notebook_count, 0);
+    assert_eq!(preview.notes[0].id, n_unfiled.id);
 }

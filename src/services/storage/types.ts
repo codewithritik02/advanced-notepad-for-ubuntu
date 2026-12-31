@@ -471,6 +471,7 @@ export type ExportScope =
   | { type: "single_note"; note_id: string }
   | { type: "selected_notes"; note_ids: string[] }
   | { type: "notebook"; notebook_id: string; include_nested: boolean }
+  | { type: "unfiled" }
   | { type: "all_notes" };
 
 export interface ExportNoteMetadataItem {

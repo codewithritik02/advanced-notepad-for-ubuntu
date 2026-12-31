@@ -720,6 +720,7 @@ pub enum ExportScope {
         notebook_id: String,
         include_nested: bool,
     },
+    Unfiled,
     AllNotes,
 }
 

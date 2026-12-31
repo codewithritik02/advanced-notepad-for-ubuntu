@@ -143,6 +143,23 @@ pub fn create_note(
 }
 
 #[tauri::command]
+pub fn duplicate_note(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    search_cache: State<'_, EncryptedSearchCache>,
+    id: String,
+) -> Result<Note, String> {
+    let dek = get_active_dek(&session)?;
+    let mut conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let note =
+        NoteRepository::duplicate_with_key(&mut conn, &id, dek.as_ref()).map_err(|e| e.to_string())?;
+    if dek.is_some() {
+        search_cache.upsert_note(&note);
+    }
+    Ok(note)
+}
+
+#[tauri::command]
 pub fn update_note(
     db: State<'_, Database>,
     session: State<'_, CryptoSession>,

@@ -110,6 +110,14 @@ export const notesStorage = {
   },
 
   /**
+   * Atomically duplicates an active note (including description, content, format,
+   * notebook placement, hidden status, and all tags).
+   */
+  async duplicate(id: string): Promise<Note> {
+    return await invoke<Note>("duplicate_note", { id });
+  },
+
+  /**
    * Updates an existing note in SQLite.
    */
   async update(id: string, input: UpdateNoteInput): Promise<Note> {

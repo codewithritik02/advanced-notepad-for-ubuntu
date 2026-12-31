@@ -665,6 +665,57 @@ impl ImportExportService {
                     included_notebook_count: notebook_set.len(),
                 })
             }
+            ExportScope::Unfiled => {
+                let unfiled_notes = NoteRepository::list_filtered_options(
+                    conn,
+                    &crate::storage::models::ListNotesQueryOptions {
+                        include_deleted: false,
+                        notebook_id: None,
+                        unfiled_only: true,
+                        limit: None,
+                        offset: None,
+                        content_limit: None,
+                        include_hidden: true,
+                    },
+                    dek,
+                )?;
+                let skipped_trashed_count: usize = conn
+                    .query_row(
+                        "SELECT COUNT(1) FROM notes WHERE is_deleted = 1 AND notebook_id IS NULL",
+                        [],
+                        |r| r.get::<_, i64>(0).map(|c| c as usize),
+                    )
+                    .unwrap_or(0);
+
+                let mut notes = Vec::with_capacity(unfiled_notes.len());
+                for note in unfiled_notes {
+                    let tag_count = TagRepository::get_tags_for_note(conn, &note.id)?.len();
+                    notes.push(ExportNoteMetadataItem {
+                        id: note.id,
+                        title: note.title,
+                        format: note.format,
+                        notebook_id: None,
+                        notebook_path: None,
+                        is_favorite: note.is_favorite,
+                        is_pinned: note.is_pinned,
+                        tag_count,
+                        content_length_bytes: note.content.len(),
+                        modified_at: note.modified_at,
+                    });
+                }
+
+                let total_included = notes.len();
+                let total_requested = total_included + skipped_trashed_count;
+
+                Ok(ExportSelectionPreview {
+                    total_requested,
+                    total_included,
+                    skipped_trashed_count,
+                    skipped_missing_count: 0,
+                    notes,
+                    included_notebook_count: 0,
+                })
+            }
         }
     }
 

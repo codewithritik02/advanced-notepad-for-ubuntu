@@ -104,6 +104,7 @@ pub fn run() {
             commands::list_tree_note_items,
             commands::get_note,
             commands::create_note,
+            commands::duplicate_note,
             commands::update_note,
             commands::delete_note,
             commands::soft_delete_note,
