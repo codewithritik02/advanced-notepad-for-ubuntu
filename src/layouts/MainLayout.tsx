@@ -12,7 +12,6 @@ import "./MainLayout.css";
 export interface MainLayoutProps {
   topBar?: React.ReactNode;
   sidebar?: React.ReactNode;
-  notesList?: React.ReactNode;
   editor?: React.ReactNode;
   /** Keep the sidebar open. When false it collapses to an icon rail and opens on hover. */
   isSidebarPinned?: boolean;
@@ -30,7 +29,6 @@ const CLOSE_DELAY_MS = 260;
 export const MainLayout: React.FC<MainLayoutProps> = ({
   topBar,
   sidebar,
-  notesList,
   editor,
   isSidebarPinned = true,
   onToggleSidebarPin,
@@ -232,12 +230,6 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
             )}
           </aside>
         </SidebarStateContext.Provider>
-
-        {notesList && (
-          <section className="app-pane app-notes-list-pane" aria-label="Notes list">
-            {notesList}
-          </section>
-        )}
 
         <main className="app-pane app-editor-pane" aria-label="Note editor">
           {editor ?? (

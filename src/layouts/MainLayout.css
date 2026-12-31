@@ -1,4 +1,4 @@
-/* Personal Notepad — Main Three-Pane Desktop Layout */
+/* Personal Notepad — Main Two-Pane Desktop Layout */
 
 .app-container {
   display: flex;
@@ -35,7 +35,7 @@
 }
 
 /* ==========================================================================
-   Main Body — Holds the Three Panes
+   Main Body — Holds the Two Panes (Explorer Sidebar + Editor)
    ========================================================================== */
 .app-body {
   flex: 1;
@@ -147,18 +147,6 @@
 }
 
 /* ==========================================================================
-   Middle Pane — Notes List
-   ========================================================================== */
-.app-notes-list-pane {
-  width: var(--notes-list-default-width);
-  min-width: var(--notes-list-min-width);
-  flex-shrink: 0;
-  border-right: 1px solid var(--color-border-default);
-  background-color: var(--color-bg-panel);
-  transition: background-color var(--transition-normal), border-color var(--transition-normal);
-}
-
-/* ==========================================================================
    Right Pane — Note Editor (Receives majority of width)
    ========================================================================== */
 .app-editor-pane {
@@ -197,29 +185,13 @@
    Desktop Responsive Adaptations (900px to 1920px+)
    ========================================================================== */
 @media (max-width: 1100px) {
-  .app-notes-list-pane {
-    width: 270px;
-    min-width: 240px;
-  }
-
   .app-editor-pane {
     min-width: 320px;
   }
 }
 
 @media (max-width: 960px) {
-  .app-notes-list-pane {
-    width: 255px;
-    min-width: 230px;
-  }
-
   .app-editor-pane {
     min-width: 300px;
-  }
-}
-
-@media (min-width: 1600px) {
-  .app-notes-list-pane {
-    width: 350px;
   }
 }

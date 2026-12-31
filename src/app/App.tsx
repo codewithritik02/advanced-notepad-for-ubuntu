@@ -2204,6 +2204,8 @@ export function App() {
 
   const handleExplorerDuplicateNote = useCallback(
     async (note: TreeNoteItem) => {
+      if (inFlightMutationsRef.current.has(note.id)) return;
+      inFlightMutationsRef.current.add(note.id);
       try {
         await editorSaveRef.current?.();
         const dup = await storageService.notes.duplicate(note.id);
@@ -2215,6 +2217,8 @@ export function App() {
         await refreshNoteCounts();
       } catch (err) {
         logger.error("DuplicateNoteFailed", err, { noteId: note.id });
+      } finally {
+        inFlightMutationsRef.current.delete(note.id);
       }
     },
     [explorer, refreshNoteCounts],
@@ -2233,6 +2237,8 @@ export function App() {
 
   const handleExplorerToggleFavorite = useCallback(
     async (note: TreeNoteItem) => {
+      if (inFlightMutationsRef.current.has(note.id)) return;
+      inFlightMutationsRef.current.add(note.id);
       try {
         const updated = await storageService.notes.setFavorite(note.id, !note.isFavorite);
         explorer.upsertNote(noteToTreeItem(updated));
@@ -2240,6 +2246,8 @@ export function App() {
         refreshNoteCounts();
       } catch (err) {
         logger.error("ExplorerToggleFavoriteFailed", err, { noteId: note.id });
+      } finally {
+        inFlightMutationsRef.current.delete(note.id);
       }
     },
     [explorer, refreshNoteCounts],
@@ -2247,6 +2255,8 @@ export function App() {
 
   const handleExplorerTogglePin = useCallback(
     async (note: TreeNoteItem) => {
+      if (inFlightMutationsRef.current.has(note.id)) return;
+      inFlightMutationsRef.current.add(note.id);
       try {
         const updated = await storageService.notes.setPinned(note.id, !note.isPinned);
         explorer.upsertNote(noteToTreeItem(updated));
@@ -2254,6 +2264,8 @@ export function App() {
         if (selectedNoteId === updated.id) setNoteRefreshKey((k) => k + 1);
       } catch (err) {
         logger.error("ExplorerTogglePinFailed", err, { noteId: note.id });
+      } finally {
+        inFlightMutationsRef.current.delete(note.id);
       }
     },
     [explorer, selectedNoteId],
@@ -2261,6 +2273,8 @@ export function App() {
 
   const handleExplorerToggleHidden = useCallback(
     async (note: TreeNoteItem) => {
+      if (inFlightMutationsRef.current.has(note.id)) return;
+      inFlightMutationsRef.current.add(note.id);
       try {
         const updated = await storageService.notes.setHidden(note.id, !note.isHidden);
         explorer.upsertNote(noteToTreeItem(updated));
@@ -2274,6 +2288,8 @@ export function App() {
         refreshNoteCounts();
       } catch (err) {
         logger.error("ExplorerToggleHiddenFailed", err, { noteId: note.id });
+      } finally {
+        inFlightMutationsRef.current.delete(note.id);
       }
     },
     [explorer, display.showHiddenNotes, recents, selectedNoteId, refreshNoteCounts],

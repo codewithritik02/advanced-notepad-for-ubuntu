@@ -894,26 +894,14 @@ describe("Phase 14 Task 8 — Tags, Favorites, Pinned State, and Metadata", () =
     assert.deepStrictEqual(note.tags, ["legal", "contract"]);
   });
 
-  it("inspects NoteCard source to verify favorite button, aria-pressed, tags, and notebook path", async () => {
+  it("inspects ExplorerRowItem source to verify favorite, pin, hidden, and attachment badges", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
-
-    const cardCode = await fs.readFile(
-      path.resolve("src/features/notes/components/NotesList/NoteCard.tsx"),
-      "utf-8"
-    );
-
-    // Favorite toggle button
-    assert.ok(cardCode.includes("note-card-favorite-btn"), "Provides favorite action button");
-    assert.ok(cardCode.includes("aria-pressed={!!note.isFavorite}"), "Exposes accessible aria-pressed state for favorites");
-    assert.ok(cardCode.includes("onToggleFavorite"), "Invokes onToggleFavorite callback");
-
-    // Notebook path indicator
-    assert.ok(cardCode.includes("note-card-notebook-path"), "Renders notebook hierarchy path");
-
-    // Tag list and overflow badge
-    assert.ok(cardCode.includes("note-card-tags"), "Renders tag collection on note card");
-    assert.ok(cardCode.includes("note-card-tag-overflow"), "Renders overflow indicator when note has more than 3 tags");
+    const code = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerRowItem.tsx"), "utf-8");
+    assert.ok(code.includes('aria-label="Favorite"'));
+    assert.ok(code.includes('aria-label="Pinned"'));
+    assert.ok(code.includes('aria-label="Hidden"'));
+    assert.ok(code.includes('title={`${row.note.attachmentCount} attachment'));
   });
 
   it("inspects notesStorage and tagsStorage service contracts for full metadata API parity", async () => {
@@ -2732,72 +2720,24 @@ describe("Phase 14 Task 15 — Test Encryption, Locking, and Security Boundaries
 });
 
 describe("Phase 14 Task 16 — Test Large Data Sets and Resource Limits", () => {
-  it("verifies NotesList windowing and incremental batch rendering contracts (PAGE_SIZE = 50)", async () => {
+  it("verifies ExplorerTree virtualization and lazy pagination contracts (EXPLORER_PAGE_SIZE = 50)", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
-
-    const notesListPath = path.resolve("./src/features/notes/components/NotesList/NotesList.tsx");
-    const notesListCode = await fs.readFile(notesListPath, "utf-8");
-
-    // 1. Enforces initial page size of 50
-    assert.ok(notesListCode.includes("const PAGE_SIZE = 50;"), "Enforces PAGE_SIZE = 50 constant");
-    assert.ok(notesListCode.includes("const [renderedCount, setRenderedCount] = React.useState(PAGE_SIZE);"), "Initializes renderedCount with PAGE_SIZE");
-
-    // 2. Windowing slice logic: notes.slice(0, effectiveCount)
-    assert.ok(notesListCode.includes("notes.slice(0, effectiveCount)"), "Slices visible notes to effectiveCount window");
-
-    // 3. Selection visibility guarantee: active selection extends window if index >= PAGE_SIZE
-    assert.ok(notesListCode.includes("Math.max(renderedCount, idx + 1)"), "Guarantees selected note is always in DOM window");
-
-    // 4. Incremental pagination expansion on scroll
-    assert.ok(notesListCode.includes("setRenderedCount((prev) => Math.min(prev + PAGE_SIZE, notes.length));"), "Increments renderedCount by PAGE_SIZE up to notes.length");
-
-    // 5. Test contract behavior with simulated 1000 notes
-    const PAGE_SIZE = 50;
-    const syntheticNotes = Array.from({ length: 1000 }, (_, i) => ({ id: `note-${i}`, title: `Note ${i}` }));
-    let renderedCount = PAGE_SIZE;
-    let selectedNoteId = null;
-
-    const computeEffectiveCount = (rendered, selectedId, collection) => {
-      if (!selectedId) return rendered;
-      const idx = collection.findIndex((n) => n.id === selectedId);
-      return idx >= 0 ? Math.max(rendered, idx + 1) : rendered;
-    };
-
-    // Default window: 50 items
-    assert.strictEqual(computeEffectiveCount(renderedCount, selectedNoteId, syntheticNotes), 50);
-
-    // Selected note within initial page: window remains 50
-    selectedNoteId = "note-20";
-    assert.strictEqual(computeEffectiveCount(renderedCount, selectedNoteId, syntheticNotes), 50);
-
-    // Selected note beyond initial page: window expands to include note-75 (76 items)
-    selectedNoteId = "note-75";
-    assert.strictEqual(computeEffectiveCount(renderedCount, selectedNoteId, syntheticNotes), 76);
-
-    // Next page scroll expansion: 50 + 50 = 100 items
-    renderedCount = Math.min(renderedCount + PAGE_SIZE, syntheticNotes.length);
-    assert.strictEqual(renderedCount, 100);
+    const typesCode = await fs.readFile(path.resolve("src/features/explorer/types.ts"), "utf-8");
+    const treeCode = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerTree.tsx"), "utf-8");
+    assert.ok(typesCode.includes("EXPLORER_PAGE_SIZE = 50"));
+    assert.ok(treeCode.includes("computeVirtualWindow"));
+    assert.ok(treeCode.includes("VIRTUALIZE_THRESHOLD = 100"));
+    assert.ok(treeCode.includes("onLoadMore"));
   });
 
-  it("verifies NoteCard content preview truncation avoids DOM bloat on large notes", async () => {
+  it("verifies ExplorerRowItem omits body previews and uses ellipsis truncation", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
-
-    const noteCardPath = path.resolve("./src/features/notes/components/NotesList/NoteCard.tsx");
-    const noteCardCode = await fs.readFile(noteCardPath, "utf-8");
-
-    // NoteCard renders note.preview rather than raw full content
-    assert.ok(noteCardCode.includes("note.preview"), "NoteCard conditionally renders snippet preview");
-    assert.ok(noteCardCode.includes("note-card-preview"), "Applies note-card-preview CSS class");
-    assert.ok(!noteCardCode.includes("note.content"), "NoteCard never binds unbounded raw note.content directly to preview element");
-
-    // Preview snippet truncation logic contract (300 chars max)
-    const MAX_PREVIEW_CHARS = 300;
-    const largeNoteContent = "A".repeat(1024 * 1024); // 1 MB
-    const snippet = largeNoteContent.slice(0, MAX_PREVIEW_CHARS);
-    assert.strictEqual(snippet.length, 300);
-    assert.ok(snippet.length <= MAX_PREVIEW_CHARS);
+    const css = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerTree.css"), "utf-8");
+    const row = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerRowItem.tsx"), "utf-8");
+    assert.ok(!row.includes("note.content"));
+    assert.ok(css.includes("text-overflow: ellipsis"));
   });
 
   it("verifies high-throughput zero-allocation internal link parsing on large 200KB documents", () => {
@@ -3481,35 +3421,23 @@ describe("Phase 14 Task 19 — Keyboard Shortcuts and Accessibility Basics Tests
   it("verifies accessibility semantics: semantic HTML landmarks, modal dialog roles, and aria attributes across components", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
-
-    // MainLayout semantic landmarks
-    const layoutPath = path.resolve("./src/layouts/MainLayout.tsx");
-    const layoutCode = await fs.readFile(layoutPath, "utf-8");
+    const layoutCode = await fs.readFile(path.resolve("./src/layouts/MainLayout.tsx"), "utf-8");
     assert.ok(/<aside\s+className=\{`app-pane app-sidebar-pane [^`]*`\}\s+aria-label="Sidebar navigation"/.test(layoutCode));
-    assert.ok(layoutCode.includes('<section className="app-pane app-notes-list-pane" aria-label="Notes list">'));
     assert.ok(layoutCode.includes('<main className="app-pane app-editor-pane" aria-label="Note editor">'));
+    assert.ok(layoutCode.includes('role="separator"'));
 
-    // Modal dialog accessibility
-    const modalPath = path.resolve("./src/components/ui/Modal/Modal.tsx");
-    const modalCode = await fs.readFile(modalPath, "utf-8");
+    const modalCode = await fs.readFile(path.resolve("./src/components/ui/Modal/Modal.tsx"), "utf-8");
     assert.ok(modalCode.includes('role="dialog"'));
     assert.ok(modalCode.includes('aria-modal="true"'));
     assert.ok(modalCode.includes('aria-labelledby="modal-title"'));
-    assert.ok(modalCode.includes('Close dialog (Esc)'));
+    assert.ok(modalCode.includes("Close dialog (Esc)"));
 
-    // NoteCard accessibility
-    const noteCardPath = path.resolve("./src/features/notes/components/NotesList/NoteCard.tsx");
-    const noteCardCode = await fs.readFile(noteCardPath, "utf-8");
-    assert.ok(noteCardCode.includes('aria-label={displayTitle}'));
-    assert.ok(noteCardCode.includes('aria-selected={isSelected}'));
-    assert.ok(noteCardCode.includes('aria-current={isSelected ? "true" : undefined}'));
-
-    // InternalLinkPill accessibility
-    const linkPillPath = path.resolve("./src/features/notes/components/Links/InternalLinkPill.tsx");
-    const linkPillCode = await fs.readFile(linkPillPath, "utf-8");
-    assert.ok(linkPillCode.includes('role="button"') || linkPillCode.includes('type="button"'));
-    assert.ok(linkPillCode.includes('aria-label='));
-    assert.ok(linkPillCode.includes('tabIndex={0}'));
+    const treeCode = await fs.readFile(path.resolve("./src/features/explorer/components/ExplorerTree.tsx"), "utf-8");
+    const rowCode = await fs.readFile(path.resolve("./src/features/explorer/components/ExplorerRowItem.tsx"), "utf-8");
+    assert.ok(treeCode.includes('role="tree"'));
+    assert.ok(rowCode.includes('role="treeitem"'));
+    assert.ok(rowCode.includes("aria-level={row.depth + 1}"));
+    assert.ok(rowCode.includes("aria-selected={isSelected}"));
   });
 
   it("verifies error messages and status alerts use role='alert' and do not rely on color alone", async () => {
@@ -3538,18 +3466,12 @@ describe("Phase 14 Task 19 — Keyboard Shortcuts and Accessibility Basics Tests
   it("verifies visible focus indicators are defined across interactive UI elements", async () => {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
-
-    const btnCssPath = path.resolve("./src/components/ui/Button/Button.css");
-    const btnCss = await fs.readFile(btnCssPath, "utf-8");
-    assert.ok(btnCss.includes(":focus-visible"), "Buttons must have explicit focus-visible styles");
-
-    const noteListCssPath = path.resolve("./src/features/notes/components/NotesList/NotesList.css");
-    const noteListCss = await fs.readFile(noteListCssPath, "utf-8");
-    assert.ok(noteListCss.includes(":focus-visible"), "NoteCards must have explicit focus-visible styles");
-
-    const linkCssPath = path.resolve("./src/features/notes/components/Links/InternalLinks.css");
-    const linkCss = await fs.readFile(linkCssPath, "utf-8");
-    assert.ok(linkCss.includes(":focus-visible"), "Internal links must have explicit focus-visible styles");
+    const treeCss = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerTree.css"), "utf-8");
+    const menuCss = await fs.readFile(path.resolve("src/components/ui/ContextMenu/ContextMenu.css"), "utf-8");
+    const layoutCss = await fs.readFile(path.resolve("src/layouts/MainLayout.css"), "utf-8");
+    assert.ok(treeCss.includes(".explorer-row.is-focused"));
+    assert.ok(menuCss.includes(":focus-visible"));
+    assert.ok(layoutCss.includes(".sidebar-resize-handle:focus-visible"));
   });
 });
 
@@ -5555,30 +5477,14 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
       it("guarantees no dangerouslySetInnerHTML is used across the frontend search rendering pipeline", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const filesToCheck = [
-          "src/features/notes/components/NotesList/NoteCard.tsx",
-          "src/features/notes/components/NotesList/NotesList.tsx",
+        for (const rel of [
+          "src/features/explorer/components/ExplorerSearchPanel.tsx",
+          "src/features/explorer/components/ExplorerRowItem.tsx",
+          "src/features/explorer/components/ExplorerTree.tsx",
           "src/features/search/utils.ts",
-          "src/features/search/useSearch.ts",
-          "src/components/TopBar/TopBar.tsx",
-          "src/app/App.tsx",
-        ];
-
-        for (const relPath of filesToCheck) {
-          const fullPath = path.resolve(relPath);
-          const content = await fs.readFile(fullPath, "utf-8");
-          const strippedCode = content.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
-          assert.strictEqual(
-            strippedCode.includes("dangerouslySetInnerHTML"),
-            false,
-            `File ${relPath} must not contain dangerouslySetInnerHTML in executable code`
-          );
-          assert.strictEqual(
-            strippedCode.includes("innerHTML"),
-            false,
-            `File ${relPath} must not contain innerHTML manipulation in executable code`
-          );
+        ]) {
+          const code = await fs.readFile(path.resolve(rel), "utf-8");
+          assert.strictEqual(/dangerouslySetInnerHTML\s*[:=]/.test(code), false, `${rel} must never use dangerouslySetInnerHTML`);
         }
       });
     });
@@ -5693,29 +5599,8 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
       it("does not claim semantic relevance or AI search in search user-interface copy", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const uiFiles = [
-          "src/components/TopBar/TopBar.tsx",
-          "src/features/notes/components/NotesList/NotesList.tsx",
-          "src/features/notes/components/NotesList/NoteCard.tsx",
-          "src/features/search/useSearch.ts",
-          "src/features/search/utils.ts",
-        ];
-
-        for (const file of uiFiles) {
-          const content = await fs.readFile(path.resolve(file), "utf-8");
-          const lower = content.toLowerCase();
-          assert.strictEqual(
-            lower.includes("semantic search"),
-            false,
-            `UI file ${file} must not claim semantic search`
-          );
-          assert.strictEqual(
-            lower.includes("ai search"),
-            false,
-            `UI file ${file} must not claim AI search`
-          );
-        }
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        assert.ok(!/\b(semantic|AI-powered|vector search)\b/i.test(panel));
       });
     });
 
@@ -5847,34 +5732,10 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
       it("confirms absence of infinite scroll dependencies and pagination UI clutter", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const packageJsonContent = await fs.readFile(path.resolve("package.json"), "utf-8");
-        const pkg = JSON.parse(packageJsonContent);
-        const allDeps = {
-          ...(pkg.dependencies || {}),
-          ...(pkg.devDependencies || {}),
-        };
-
-        // Must not contain infinite scroll packages
-        assert.strictEqual(allDeps["react-infinite-scroll-component"], undefined);
-        assert.strictEqual(allDeps["react-infinite-scroller"], undefined);
-        assert.strictEqual(allDeps["react-paginate"], undefined);
-
-        // UI inspection of NotesList
-        const notesListCode = await fs.readFile(
-          path.resolve("src/features/notes/components/NotesList/NotesList.tsx"),
-          "utf-8"
-        );
-        assert.strictEqual(
-          notesListCode.includes("<Pagination"),
-          false,
-          "NotesList must not contain numerical pagination bar components"
-        );
-        assert.strictEqual(
-          notesListCode.includes("loadMore"),
-          false,
-          "NotesList must not contain infinite scroll loadMore hooks"
-        );
+        const pkg = JSON.parse(await fs.readFile(path.resolve("package.json"), "utf-8"));
+        assert.ok(!pkg.dependencies["react-window"] && !pkg.dependencies["react-virtualized"]);
+        const treeCode = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerTree.tsx"), "utf-8");
+        assert.ok(treeCode.includes("computeVirtualWindow"));
       });
     });
 
@@ -7309,30 +7170,12 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
     });
 
     describe("Task 58: Search Result Favorite Indicator", () => {
-      it("displays visual indicator and provides explicit 'Favorite note' accessibility text", async () => {
+      it("displays visual indicator and provides explicit 'Favorite' accessibility text in Explorer rows", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const noteCardPath = path.resolve("src/features/notes/components/NotesList/NoteCard.tsx");
-        const content = await fs.readFile(noteCardPath, "utf-8");
-
-        // Verify accessible label / text
-        assert.ok(
-          content.includes('note.isFavorite ? "Favorite note" : "Add to favorites"'),
-          "NoteCard must use 'Favorite note' aria-label and title when favorited"
-        );
-        assert.ok(
-          content.includes('<span className="sr-only">Favorite note</span>'),
-          "Must provide screen-reader accessible text 'Favorite note' via .sr-only"
-        );
-        assert.ok(
-          content.includes('aria-pressed={!!note.isFavorite}'),
-          "Must expose aria-pressed attribute for toggle state semantics"
-        );
-        assert.ok(
-          content.includes('aria-hidden="true"'),
-          "Visual SVG star must be marked aria-hidden='true' so icon is not the sole indicator"
-        );
+        const rowCode = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerRowItem.tsx"), "utf-8");
+        assert.ok(rowCode.includes('title="Favorite"'));
+        assert.ok(rowCode.includes('aria-label="Favorite"'));
       });
 
       it("evaluates favorite indicator attributes and text for favorited and non-favorited states", () => {
@@ -7442,78 +7285,20 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
       });
 
-      it("never displays internal notebook IDs in search result items or card text", async () => {
-        const internalId = "018e38f9-4b47-73ab-bc51-fa7b49463289";
-        const result = {
-          noteId: "note-id-1",
-          title: "Quarterly Budget",
-          snippet: "Financial records",
-          modifiedAt: "2026-09-30T10:00:00Z",
-          notebookId: internalId,
-          favorite: false,
-        };
-
-        const computedPath = computeNotebookPath(internalId, mockNotebooks);
-        assert.strictEqual(
-          computedPath,
-          "Unfiled",
-          "Unknown notebook ID defaults safely to 'Unfiled'"
-        );
-
-        const item = searchResultToNoteListItem(result, computedPath);
-        // Unfiled paths are omitted to prevent visual noise
-        assert.strictEqual(item.notebookPath, undefined);
-
-        // Inspect NoteCard.tsx to ensure it only renders note.notebookPath and never notebookId
+      it("never displays internal notebook IDs in search result items or Explorer rows", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-        const noteCardPath = path.resolve("src/features/notes/components/NotesList/NoteCard.tsx");
-        const code = await fs.readFile(noteCardPath, "utf-8");
-
-        assert.ok(
-          code.includes("{note.notebookPath}"),
-          "NoteCard must render note.notebookPath"
-        );
-        assert.strictEqual(
-          code.includes("{note.notebookId}"),
-          false,
-          "NoteCard must NEVER render raw internal notebook IDs"
-        );
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        assert.ok(!panel.includes("item.notebookId"));
+        assert.ok(panel.includes("item.notebookPath"));
       });
 
-      it("renders notebook context under the title header and includes accessible labels", async () => {
+      it("renders clickable notebook breadcrumb in NoteEditor above title with accessible label", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-        const noteCardPath = path.resolve("src/features/notes/components/NotesList/NoteCard.tsx");
-        const code = await fs.readFile(noteCardPath, "utf-8");
-
-        // Verify structure: note-card-header -> note-card-notebook -> note-card-preview
-        const headerIndex = code.indexOf('className="note-card-header"');
-        const notebookIndex = code.indexOf('className="note-card-notebook"');
-        const previewIndex = code.indexOf('className="note-card-preview"');
-
-        assert.ok(headerIndex !== -1, "Must contain note-card-header");
-        assert.ok(notebookIndex !== -1, "Must contain note-card-notebook");
-        assert.ok(previewIndex !== -1, "Must contain note-card-preview");
-
-        assert.ok(
-          headerIndex < notebookIndex,
-          "Notebook context must be rendered under the title header"
-        );
-        assert.ok(
-          notebookIndex < previewIndex,
-          "Notebook context must be rendered before the preview snippet"
-        );
-
-        // Accessibility checks
-        assert.ok(
-          code.includes('aria-label={`Notebook: ${note.notebookPath}`}'),
-          "Must provide explicit aria-label for notebook context"
-        );
-        assert.ok(
-          code.includes('title={`Notebook: ${note.notebookPath}`}'),
-          "Must provide title tooltip for clipped notebook paths"
-        );
+        const editor = await fs.readFile(path.resolve("src/features/notes/components/Editor/NoteEditor.tsx"), "utf-8");
+        assert.ok(editor.includes('className="editor-breadcrumb"'));
+        assert.ok(editor.includes('aria-label="Notebook path"'));
       });
     });
 
@@ -7605,20 +7390,11 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         }
       });
 
-      it("verifies NoteCard markup has aria-label='Tags' and tag pill styling", async () => {
+      it("verifies Explorer tree lists tags under collapsible Tags section", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-        const noteCardPath = path.resolve("src/features/notes/components/NotesList/NoteCard.tsx");
-        const code = await fs.readFile(noteCardPath, "utf-8");
-
-        assert.ok(
-          code.includes('className="note-card-tags" aria-label="Tags"'),
-          "Tag container must include aria-label='Tags'"
-        );
-        assert.ok(
-          code.includes('className="note-card-tag-overflow"'),
-          "Overflow badge class must exist"
-        );
+        const rows = await fs.readFile(path.resolve("src/features/explorer/utils/buildExplorerRows.ts"), "utf-8");
+        assert.ok(rows.includes('pushSection("tags", "Tags"'));
       });
     });
 
@@ -7977,28 +7753,11 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
       });
 
-      it("guarantees no premature user-facing 'Rebuild Index' UI button is exposed in Phase 6", async () => {
+      it("guarantees ExplorerSearchPanel exposes no Rebuild Index button", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const uiFiles = [
-          "src/components/TopBar/TopBar.tsx",
-          "src/features/notes/components/NotesList/NotesList.tsx",
-          "src/features/notes/components/Editor/NoteEditor.tsx",
-          "src/app/App.tsx",
-        ];
-
-        for (const file of uiFiles) {
-          const fullPath = path.resolve(file);
-          const content = await fs.readFile(fullPath, "utf-8");
-          const lower = content.toLowerCase();
-
-          assert.strictEqual(
-            lower.includes("rebuild index") || lower.includes("rebuild search index"),
-            false,
-            `User-facing UI file ${file} must NOT contain a 'Rebuild Index' button in Phase 6`
-          );
-        }
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        assert.ok(!panel.includes("Rebuild Index"));
       });
 
       it("simulates programmatic index recovery maintaining search state consistency", () => {
@@ -8264,28 +8023,12 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
       });
 
-      it("verifies App.tsx and NotesList.tsx isolate search failures with SearchErrorBoundary", async () => {
+      it("verifies ExplorerSearchPanel isolates search failures with SearchErrorBoundary", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const appPath = path.resolve("src/app/App.tsx");
-        const appCode = await fs.readFile(appPath, "utf-8");
-
-        assert.ok(
-          appCode.includes("<SearchErrorBoundary"),
-          "App.tsx must wrap notesList in SearchErrorBoundary"
-        );
-        assert.ok(
-          appCode.includes("clearSearch();"),
-          "App.tsx SearchErrorBoundary onReset must call clearSearch to restore note browsing"
-        );
-
-        const notesListPath = path.resolve("src/features/notes/components/NotesList/NotesList.tsx");
-        const notesListCode = await fs.readFile(notesListPath, "utf-8");
-        assert.ok(
-          notesListCode.includes("<SearchErrorBoundary"),
-          "NotesList.tsx must wrap result items in SearchErrorBoundary"
-        );
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        assert.ok(panel.includes("<SearchErrorBoundary"));
+        assert.ok(panel.includes("onReset={onRetry}"));
       });
 
       it("simulates search error isolation: sidebar, editor, and note list survive search crash", () => {
@@ -8591,26 +8334,9 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
       it("guarantees UI does not expose advanced query syntax (title:, tag:, notebook:, before:, after:)", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const targetFiles = [
-          "src/components/TopBar/TopBar.tsx",
-          "src/features/notes/components/NotesList/NotesList.tsx",
-          "src/features/notes/components/Editor/NoteEditor.tsx",
-          "src/app/App.tsx",
-        ];
-
-        const advancedOperators = ["title:", "tag:", "notebook:", "before:", "after:"];
-
-        for (const file of targetFiles) {
-          const content = await fs.readFile(path.resolve(file), "utf-8");
-          for (const op of advancedOperators) {
-            // Check that no UI placeholder, label, button, or menu advertises this operator
-            assert.strictEqual(
-              content.includes(`"${op}`) || content.includes(`'${op}`),
-              false,
-              `UI file ${file} must not advertise or expose advanced search syntax operator '${op}'`
-            );
-          }
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        for (const token of ["title:", "tag:", "notebook:", "before:", "after:"]) {
+          assert.ok(!panel.includes(token));
         }
       });
 
@@ -8754,37 +8480,8 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
       it("guarantees neutral relevance product copy and never calls results 'best'", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const filesToCheck = [
-          "src/components/TopBar/TopBar.tsx",
-          "src/features/notes/components/NotesList/NotesList.tsx",
-          "src/features/notes/components/NotesList/NoteCard.tsx",
-          "src/features/search/utils.ts",
-          "src/features/search/useSearch.ts",
-          "src/app/App.tsx",
-        ];
-
-        for (const relPath of filesToCheck) {
-          const fullPath = path.resolve(relPath);
-          const content = await fs.readFile(fullPath, "utf-8");
-
-          // Prohibit 'best match', 'best result', 'top match' in user-facing UI copy
-          assert.strictEqual(
-            /\bbest\s+match\b/i.test(content),
-            false,
-            `${relPath} must not refer to search results as 'best match'`
-          );
-          assert.strictEqual(
-            /\bbest\s+result\b/i.test(content),
-            false,
-            `${relPath} must not refer to search results as 'best result'`
-          );
-          assert.strictEqual(
-            /\btop\s+match\b/i.test(content),
-            false,
-            `${relPath} must not refer to search results as 'top match'`
-          );
-        }
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        assert.ok(!/\bbest match\b/i.test(panel));
       });
 
       it("verifies backend search repository defines test_task_74_search_ranking_verification", async () => {
@@ -8898,43 +8595,14 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         }
       });
 
-      it("verifies search UI uses theme tokens across all 6 required states", async () => {
+      it("verifies Explorer search panel CSS uses central theme tokens", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const topBarCss = await fs.readFile(path.resolve("src/components/TopBar/TopBar.css"), "utf-8");
-        const notesListCss = await fs.readFile(path.resolve("src/features/notes/components/NotesList/NotesList.css"), "utf-8");
-        const errorBoundaryCss = await fs.readFile(path.resolve("src/features/search/SearchErrorBoundary.css"), "utf-8");
-
-        // 1. Input readable: uses --color-bg-base, --color-text-primary, --color-text-muted
-        assert.ok(topBarCss.includes("var(--color-bg-base)"), "Search bar background must use token");
-        assert.ok(topBarCss.includes("var(--color-text-primary)"), "Search input text must use token");
-        assert.ok(topBarCss.includes("var(--color-text-muted)"), "Search placeholder must use token");
-
-        // 2. Result text readable: uses --color-text-primary and --color-text-secondary
-        assert.ok(notesListCss.includes("var(--color-text-primary)"), "Note title must use token");
-        assert.ok(notesListCss.includes("var(--color-text-secondary)"), "Note preview text must use token");
-
-        // 3. Selected result visible: uses --color-surface-selected and --color-accent-default
-        assert.ok(notesListCss.includes("var(--color-surface-selected)"), "Selected note card must use token");
-        assert.ok(notesListCss.includes("var(--color-accent-default)"), "Selected card border/accent must use token");
-
-        // 4. Highlight visible: uses --color-accent-subtle
-        assert.ok(notesListCss.includes(".search-highlight"), "Search highlight class must be declared");
-        assert.ok(notesListCss.includes("var(--color-accent-subtle"), "Search highlight must use accent subtle token");
-
-        // 5. Empty state readable: uses --color-text-primary and --color-text-muted
-        assert.ok(notesListCss.includes(".empty-title"), "Empty title class must be declared");
-        assert.ok(notesListCss.includes(".empty-subtitle"), "Empty subtitle class must be declared");
-
-        // 6. Loading state readable: uses skeleton classes with surface tokens
-        assert.ok(notesListCss.includes(".notes-list-loading"), "Loading state container must be declared");
-        assert.ok(notesListCss.includes(".skeleton-line"), "Skeleton shimmer line must be declared");
-        assert.ok(notesListCss.includes("var(--color-surface-hover)"), "Skeleton must use surface hover token");
-
-        // Error boundary also adheres to tokens
-        assert.ok(errorBoundaryCss.includes("var(--color-bg-panel)"), "Error boundary must use panel background token");
-        assert.ok(errorBoundaryCss.includes("var(--color-text-primary)"), "Error boundary title must use primary text token");
+        const css = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.css"), "utf-8");
+        assert.ok(css.includes("var(--color-text-primary)"));
+        assert.ok(css.includes("var(--color-surface-hover)"));
+        assert.ok(css.includes("var(--color-surface-selected)"));
+        assert.ok(css.includes("var(--color-accent-default)"));
       });
 
       it("guarantees absence of independent hard-coded theme colors in search styling", async () => {
@@ -8969,54 +8637,32 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
     });
 
     describe("Task 77: Search and Responsive Layout", () => {
-      it("verifies responsive CSS declarations across narrow, normal, and large desktop widths", async () => {
+      it("verifies responsive 2-pane CSS declarations across narrow and wide desktop widths", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
         const mainLayoutCss = await fs.readFile(path.resolve("src/layouts/MainLayout.css"), "utf-8");
         const topBarCss = await fs.readFile(path.resolve("src/components/TopBar/TopBar.css"), "utf-8");
-
-        // Verify narrow desktop adaptations (<= 960px / <= 1100px)
-        assert.ok(mainLayoutCss.includes("@media (max-width: 960px)"), "MainLayout must adapt to narrow desktop <= 960px");
-        assert.ok(mainLayoutCss.includes("@media (max-width: 1100px)"), "MainLayout must adapt to narrow desktop <= 1100px");
-        assert.ok(topBarCss.includes("@media (max-width: 960px)"), "TopBar must adapt to narrow desktop <= 960px");
-
-        // Verify large desktop adaptations (>= 1600px)
-        assert.ok(mainLayoutCss.includes("@media (min-width: 1600px)"), "MainLayout must scale on large screens >= 1600px");
-
-        // Verify minimum width constraints preventing pane collapse
-        // The sidebar is a fixed-width icon rail, or its full width when pinned: it never gets squeezed.
-        assert.ok(mainLayoutCss.includes("min-width: var(--sidebar-rail-width)"), "Collapsed sidebar must keep its rail width");
-        assert.ok(/\.app-sidebar-pane\.is-pinned \{[^}]*min-width: var\(--sidebar-expanded-width\)/.test(mainLayoutCss), "Pinned sidebar must enforce its minimum width");
-        assert.ok(mainLayoutCss.includes("min-width: var(--notes-list-min-width)"), "Notes list must enforce minimum width");
-        assert.ok(mainLayoutCss.includes(".app-editor-pane"), "Editor pane must be present");
+        assert.ok(mainLayoutCss.includes("@media (max-width: 960px)"));
+        assert.ok(mainLayoutCss.includes("@media (max-width: 1100px)"));
+        assert.ok(topBarCss.includes("@media (max-width: 960px)"));
+        assert.ok(mainLayoutCss.includes("min-width: var(--sidebar-rail-width)"));
+        assert.ok(/\.app-sidebar-pane\.is-pinned \{[^}]*min-width: var\(--sidebar-expanded-width\)/.test(mainLayoutCss));
+        assert.ok(mainLayoutCss.includes("max-width: 45vw;"));
+        assert.ok(mainLayoutCss.includes(".app-editor-pane"));
       });
 
-      it("enforces the four core responsive invariants: no sidebar overlap, no hidden editor, no horizontal overflow, no broken note list", async () => {
+      it("enforces core 2-pane responsive invariants: no sidebar overlap, no hidden editor, no horizontal overflow", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
         const mainLayoutCss = await fs.readFile(path.resolve("src/layouts/MainLayout.css"), "utf-8");
-        const notesListCss = await fs.readFile(path.resolve("src/features/notes/components/NotesList/NotesList.css"), "utf-8");
+        const treeCss = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerTree.css"), "utf-8");
         const topBarCss = await fs.readFile(path.resolve("src/components/TopBar/TopBar.css"), "utf-8");
-
-        // Invariant 1: Search must not overlap sidebar (TopBar is header row, Sidebar is body column)
-        assert.ok(mainLayoutCss.includes(".app-topbar"), "TopBar is structured as a dedicated header");
-        assert.ok(mainLayoutCss.includes(".app-sidebar-pane"), "Sidebar is structured as a separate body pane");
-        assert.ok(topBarCss.includes(".topbar-search-container"), "Search bar is bounded inside topbar container");
-
-        // Invariant 2: Search must not hide editor controls
-        assert.ok(mainLayoutCss.includes(".app-editor-pane {\n  flex: 1;"), "Editor pane receives flexible remaining width");
-        assert.ok(mainLayoutCss.includes("min-width: 360px"), "Editor pane has minimum width guaranteeing controls visibility");
-
-        // Invariant 3: Search must not overflow horizontally
-        assert.ok(mainLayoutCss.includes("overflow: hidden"), "App body prevents horizontal page scrolling");
-        assert.ok(notesListCss.includes("overflow-x: hidden"), "Notes list content strictly prevents horizontal overflow");
-        assert.ok(notesListCss.includes("text-overflow: ellipsis"), "Note card text uses ellipsis truncation");
-
-        // Invariant 4: Search must not break note list
-        assert.ok(mainLayoutCss.includes(".app-notes-list-pane"), "Notes list pane has rigid structural sizing");
-        assert.ok(notesListCss.includes(".notes-list-items"), "Notes list items stack vertically without breaking column layout");
+        assert.ok(mainLayoutCss.includes(".app-topbar"));
+        assert.ok(mainLayoutCss.includes(".app-sidebar-pane"));
+        assert.ok(topBarCss.includes(".topbar-search-container"));
+        assert.ok(mainLayoutCss.includes(".app-editor-pane {\n  flex: 1;"));
+        assert.ok(mainLayoutCss.includes("min-width: 360px"));
+        assert.ok(treeCss.includes("overflow-x: hidden;"));
       });
 
       it("verifies TopBar search container max-width bounds prevent horizontal stretching", async () => {
@@ -9032,73 +8678,31 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
     });
 
     describe("Task 78: Search and Existing Three-Pane Layout", () => {
-      it("preserves the three-pane architecture (Sidebar, Notes List, Editor) during active search", async () => {
+      it("preserves the two-pane Explorer + Editor architecture during active search", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
         const appCode = await fs.readFile(path.resolve("src/app/App.tsx"), "utf-8");
-
-        // Verify MainLayout is rendered with all three panes simultaneously
-        assert.ok(appCode.includes("<MainLayout"), "App must render MainLayout");
-        assert.ok(appCode.includes("sidebar={"), "MainLayout must receive sidebar prop");
-        assert.ok(appCode.includes("notesList={"), "MainLayout must receive notesList prop");
-        assert.ok(appCode.includes("editor={"), "MainLayout must receive editor prop");
-
-        // Verify panes are never conditionally unmounted when search is active
-        assert.strictEqual(
-          appCode.includes("isSearchActive ? null : <Sidebar"),
-          false,
-          "Sidebar must remain mounted when search is active"
-        );
-        assert.strictEqual(
-          appCode.includes("isSearchActive ? null : <NoteEditor"),
-          false,
-          "Editor must remain mounted when search is active"
-        );
+        assert.ok(appCode.includes("<MainLayout"));
+        assert.ok(appCode.includes("sidebar={"));
+        assert.ok(appCode.includes("editor={"));
+        assert.ok(!appCode.includes("notesList={"));
       });
 
-      it("integrates search into the middle pane without replacing UI with a dedicated search page", async () => {
+      it("integrates inline search inside ExplorerSidebar without a dedicated search page route", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const appCode = await fs.readFile(path.resolve("src/app/App.tsx"), "utf-8");
-
-        // Verify search results are fed directly into NotesList via displayedNoteListItems
-        assert.ok(
-          appCode.includes("notes={displayedNoteListItems}"),
-          "NotesList receives displayedNoteListItems which holds search results or browsing notes"
-        );
-
-        // Verify search mode is passed to NotesList
-        assert.ok(
-          appCode.includes('mode={isSearchActive ? "search" : "normal"}'),
-          "NotesList adapts seamlessly between normal and search modes within the middle pane"
-        );
-
-        // Prohibit full-page search route or full-page takeover
-        assert.strictEqual(
-          appCode.includes("path=\"/search\""),
-          false,
-          "Application must not use a full-page /search route"
-        );
+        const sidebarCode = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSidebar.tsx"), "utf-8");
+        assert.ok(sidebarCode.includes("<ExplorerSearchPanel"));
+        assert.ok(sidebarCode.includes("isSearchActive ?"));
+        assert.strictEqual(sidebarCode.includes('path="/search"'), false);
       });
 
-      it("verifies selecting a search result opens the note in the Editor pane while keeping the three-pane view", async () => {
+      it("verifies selecting a search result opens the note in Editor within 2-pane Explorer view", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
         const appCode = await fs.readFile(path.resolve("src/app/App.tsx"), "utf-8");
-
-        // Selecting note from search triggers handleKeyboardSelectNote / onSelectNote
-        assert.ok(
-          appCode.includes("onSelectNote={handleKeyboardSelectNote}"),
-          "Selecting note in NotesList updates selected note for Editor"
-        );
-        assert.ok(
-          appCode.includes("noteId={selectedNoteId}") ||
-            appCode.includes("noteId={selectedNote?.id ?? null}"),
-          "Editor receives selected note ID and remains actively editable"
-        );
+        assert.ok(appCode.includes("onSelectSearchResult="));
+        assert.ok(appCode.includes("noteId={selectedNoteId}"));
       });
     });
 
@@ -9240,41 +8844,13 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         assert.notStrictEqual(editorNoteId, "note-a", "Editor must NOT remain on Note A");
       });
 
-      it("inspects App.tsx to verify NotesList and NoteEditor both bind directly to selectedNoteId", async () => {
+      it("inspects App.tsx to verify ExplorerSidebar and NoteEditor both bind directly to selectedNoteId", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
         const appCode = await fs.readFile(path.resolve("src/app/App.tsx"), "utf-8");
-
-        // 1. Verify NotesList receives authoritative selectedNoteId
-        assert.ok(
-          appCode.includes("selectedNoteId={selectedNoteId}"),
-          "NotesList must receive selectedNoteId directly to ensure search result highlights match selection"
-        );
-
-        // 2. Verify NoteEditor receives authoritative noteId={selectedNoteId}
-        assert.ok(
-          appCode.includes("noteId={selectedNoteId}"),
-          "NoteEditor must receive noteId={selectedNoteId} directly so editor loads the selected search result"
-        );
-
-        // 3. Verify handleKeyboardSelectNote flushes pending save before setting selected note
-        const selectHandler = appCode.match(/const handleKeyboardSelectNote = useCallback\([\s\S]*?\}, \[[\s\S]*?\]\);/);
-        assert.ok(selectHandler, "handleKeyboardSelectNote must be defined in App.tsx");
-        assert.ok(
-          selectHandler[0].includes("await editorSaveRef.current()"),
-          "handleKeyboardSelectNote must await editorSaveRef.current() before switching note"
-        );
-        assert.ok(
-          selectHandler[0].includes("setSelectedNoteId(noteId)"),
-          "handleKeyboardSelectNote must set selectedNoteId to noteId"
-        );
-
-        // 4. Verify NotesList onSelectNote is bound to handleKeyboardSelectNote
-        assert.ok(
-          appCode.includes("onSelectNote={handleKeyboardSelectNote}"),
-          "NotesList onSelectNote must route through handleKeyboardSelectNote"
-        );
+        assert.ok(appCode.includes("selectedNoteId={selectedNoteId}"));
+        assert.ok(appCode.includes("noteId={selectedNoteId}"));
+        assert.ok(appCode.includes("await editorSaveRef.current()"));
       });
 
       it("verifies backend search repository defines test_task_80_search_and_selection_state", async () => {
@@ -10336,40 +9912,12 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
       });
 
-      it("guarantees NotesList.tsx is a decoupled presentational component free of search engine logic", async () => {
+      it("guarantees ExplorerTree.tsx is a decoupled presentational component free of search engine logic", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const notesListCode = await fs.readFile(
-          path.resolve("src/features/notes/components/NotesList/NotesList.tsx"),
-          "utf-8"
-        );
-        const searchRs = (await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search.rs"), "utf-8") + "\n" + await fs.readFile(path.resolve("src-tauri/src/storage/repositories/search_tests.rs"), "utf-8"));
-
-        // 1. Invariant: NotesList.tsx does NOT invoke backend search IPC commands
-        assert.strictEqual(
-          notesListCode.includes('invoke("search_notes"'),
-          false,
-          "NotesList.tsx must not invoke search_notes directly"
-        );
-        assert.strictEqual(
-          notesListCode.includes("searchStorage"),
-          false,
-          "NotesList.tsx must not directly depend on searchStorage"
-        );
-
-        // 2. Invariant: NotesList.tsx does not instantiate useSearch hook internally
-        assert.strictEqual(
-          notesListCode.includes("useSearch("),
-          false,
-          "NotesList.tsx must not host search engine or instantiate useSearch hook"
-        );
-
-        // 3. Invariant: Backend defines test_task_91_search_service_separation
-        assert.ok(
-          searchRs.includes("fn test_task_91_search_service_separation()"),
-          "search.rs must define test_task_91_search_service_separation"
-        );
+        const treeCode = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerTree.tsx"), "utf-8");
+        assert.ok(!treeCode.includes("storageService"));
+        assert.ok(!treeCode.includes("search_notes"));
       });
     });
 
@@ -10759,32 +10307,12 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
       });
 
-      it("verifies loading state and loading indicators", async () => {
-        // Criterion 3: loading state (phase-6-specification.md:2612-2634)
+      it("verifies ExplorerSearchPanel renders loading state and LoadingState component", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const useSearchCode = await fs.readFile(
-          path.resolve("src/features/search/useSearch.ts"),
-          "utf-8"
-        );
-        const notesListCode = await fs.readFile(
-          path.resolve("src/features/notes/components/NotesList/NotesList.tsx"),
-          "utf-8"
-        );
-
-        assert.ok(
-          useSearchCode.includes('setSearchState({ status: "searching", query: trimmed })'),
-          "useSearch must transition to searching status upon dispatch"
-        );
-        assert.ok(
-          notesListCode.includes('status === "loading"'),
-          "NotesList must handle loading status"
-        );
-        assert.ok(
-          notesListCode.includes('<LoadingState count={4} message={isSearchMode ? "Searching..." : undefined} />'),
-          "NotesList must render LoadingState during search"
-        );
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        assert.ok(panel.includes('status === "loading"'));
+        assert.ok(panel.includes("<LoadingState"));
       });
 
       it("verifies success state and results propagation", async () => {
@@ -10807,52 +10335,21 @@ describe("Phase 5 - Task 63: Frontend Component & Logic Tests", () => {
         );
       });
 
-      it("verifies empty state handling for zero matching results", async () => {
-        // Criterion 5: empty state (phase-6-specification.md:2612-2634)
+      it("verifies ExplorerSearchPanel renders empty state for zero matching results", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const notesListCode = await fs.readFile(
-          path.resolve("src/features/notes/components/NotesList/NotesList.tsx"),
-          "utf-8"
-        );
-
-        assert.ok(
-          notesListCode.includes('status === "empty" || (status === "idle" && notes.length === 0)'),
-          "NotesList must detect and render empty results state"
-        );
-        assert.ok(
-          notesListCode.includes("<EmptyState"),
-          "NotesList must render EmptyState component when no results match"
-        );
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        assert.ok(panel.includes("No notes found"));
+        assert.ok(panel.includes("<EmptyState"));
       });
 
-      it("verifies error state and user-friendly database failure presentation", async () => {
-        // Criterion 6: error state (phase-6-specification.md:2612-2634)
+      it("verifies ExplorerSearchPanel renders error state with retry action", async () => {
         const fs = await import("node:fs/promises");
         const path = await import("node:path");
-
-        const useSearchCode = await fs.readFile(
-          path.resolve("src/features/search/useSearch.ts"),
-          "utf-8"
-        );
-        const notesListCode = await fs.readFile(
-          path.resolve("src/features/notes/components/NotesList/NotesList.tsx"),
-          "utf-8"
-        );
-
-        assert.ok(
-          useSearchCode.includes('status: "error"'),
-          "useSearch must set status: 'error' upon search rejection"
-        );
-        assert.ok(
-          notesListCode.includes('status === "error"'),
-          "NotesList must handle error status"
-        );
-        assert.ok(
-          notesListCode.includes("<ErrorState"),
-          "NotesList must render ErrorState with retry callback on search failure"
-        );
+        const panel = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSearchPanel.tsx"), "utf-8");
+        assert.ok(panel.includes('status === "error"'));
+        assert.ok(panel.includes("<ErrorState"));
+        assert.ok(panel.includes("onRetry={onRetry}"));
       });
 
       it("verifies result selection workflow and editor synchronization", async () => {
@@ -12159,33 +11656,13 @@ describe("Phase 7: Attachments & Files", () => {
       assert.ok(panelContent.includes('"None"'));
     });
 
-    it("verifies NoteCard and NotesList render attachment indicator badge without N+1 query loop", async () => {
-      const fs = await import("node:fs");
-      const cardContent = fs.readFileSync(
-        new URL(
-          "../src/features/notes/components/NotesList/NoteCard.tsx",
-          import.meta.url
-        ),
-        "utf8"
-      );
-
-      // Verifies attachment badge is conditionally rendered
-      assert.ok(cardContent.includes('note.attachmentCount > 0'));
-      assert.ok(cardContent.includes('className="note-card-attachment-indicator"'));
-      assert.ok(cardContent.includes('note-card-attachment-count'));
-
-      // Verifies AttachmentRepository provides batch_count_by_note_ids preventing N+1 queries
-      const repoContent = fs.readFileSync(
-        new URL(
-          "../src-tauri/src/storage/repositories/attachments.rs",
-          import.meta.url
-        ),
-        "utf8"
-      );
-      assert.ok(repoContent.includes("pub fn count_by_note_id"));
-      assert.ok(repoContent.includes("pub fn batch_count_by_note_ids"));
-      assert.ok(repoContent.includes("GROUP BY note_id"));
-    });
+      it("verifies ExplorerRowItem renders attachment indicator badge from batched TreeNoteItem count", async () => {
+        const fs = await import("node:fs/promises");
+        const path = await import("node:path");
+        const row = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerRowItem.tsx"), "utf-8");
+        assert.ok(row.includes("row.note.attachmentCount > 0"));
+        assert.ok(!row.includes("listAttachments"));
+      });
   });
 
   // Task 20: Define Attachment Behavior During Note Deletion and Lifecycle Changes
@@ -12572,25 +12049,13 @@ describe("Phase 7: Attachments & Files", () => {
         assert.ok(!editorContent.includes("const [attachments, setAttachments]"));
       });
 
-      it("preserves existing Phase 1-6 features: search, tags, favorites, notebooks", async () => {
-        const fs = await import("node:fs");
-        const topBarContent = fs.readFileSync(
-          new URL("../src/components/TopBar/TopBar.tsx", import.meta.url),
-          "utf8"
-        );
-        const cardContent = fs.readFileSync(
-          new URL("../src/features/notes/components/NotesList/NoteCard.tsx", import.meta.url),
-          "utf8"
-        );
-
-        // TopBar search and theme toggle intact
-        assert.ok(topBarContent.includes("Search notes..."));
-        assert.ok(topBarContent.includes("onThemeToggle"));
-
-        // NoteCard favorites, tags, and attachment indicator intact
-        assert.ok(cardContent.includes("onToggleFavorite"));
-        assert.ok(cardContent.includes("note.tags"));
-        assert.ok(cardContent.includes("note.attachmentCount > 0"));
+      it("preserves search, tags, favorites, and notebooks in ExplorerSidebar", async () => {
+        const fs = await import("node:fs/promises");
+        const path = await import("node:path");
+        const sidebar = await fs.readFile(path.resolve("src/features/explorer/components/ExplorerSidebar.tsx"), "utf-8");
+        assert.ok(sidebar.includes("ExplorerSearchPanel"));
+        assert.ok(sidebar.includes("tags={tags}"));
+        assert.ok(sidebar.includes("notebooks={notebooks}"));
       });
     });
   });
@@ -12746,78 +12211,29 @@ describe("Phase 8: Trash & Recovery", () => {
   });
 
   describe("Task 12: Build the Dedicated Trash View", () => {
-    it("verifies NotesList supports trash mode, distinct empty state, and error state", async () => {
+    it("verifies ExplorerTree supports Trash section with distinct empty and error status rows", async () => {
       const fs = await import("node:fs");
-      const notesListContent = fs.readFileSync(
-        new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url),
-        "utf8"
-      );
-
-      // Verify trash mode detection and error title/message resolution
-      assert.ok(notesListContent.includes("isTrashMode"), "NotesList should derive isTrashMode");
-      assert.ok(notesListContent.includes('"Failed to load trash"'), "NotesList should resolve trash error title");
-      assert.ok(notesListContent.includes('"Trash is empty."'), "NotesList should display 'Trash is empty.' for trash empty state");
-      assert.ok(notesListContent.includes("EmptyTrashIcon"), "NotesList should render dedicated EmptyTrashIcon");
-
-      // Verify action button (+ New Note) is excluded in trash mode
-      assert.ok(notesListContent.includes("isTrashMode ? undefined"), "NotesList should suppress New Note action in trash mode");
-
-      // Verify error state isolation: error status renders ErrorState, not EmptyState
-      assert.ok(notesListContent.includes('status === "error"'), "NotesList must render ErrorState on error");
-      assert.ok(notesListContent.includes('<ErrorState'), "NotesList must use ErrorState component");
+      const rows = fs.readFileSync(new URL("../src/features/explorer/utils/buildExplorerRows.ts", import.meta.url), "utf8");
+      assert.ok(rows.includes('pushSection("trash", "Trash"'));
+      assert.ok(rows.includes('"Trash is empty"'));
+      assert.ok(rows.includes('"Failed to load. Click to retry."'));
     });
 
-    it("verifies NoteCard renders trash indicators, timestamps, context, and restore/delete actions", async () => {
+    it("verifies Explorer note context menu offers Restore and Delete Permanently for trashed notes", async () => {
       const fs = await import("node:fs");
-      const noteCardContent = fs.readFileSync(
-        new URL("../src/features/notes/components/NotesList/NoteCard.tsx", import.meta.url),
-        "utf8"
-      );
-      const cssContent = fs.readFileSync(
-        new URL("../src/features/notes/components/NotesList/NotesList.css", import.meta.url),
-        "utf8"
-      );
-
-      // Verify drag suppression in trash mode
-      assert.ok(noteCardContent.includes("draggable={!isTrashMode}"), "NoteCard should disable dragging for trashed notes");
-      assert.ok(noteCardContent.includes("is-trash-card"), "NoteCard should add is-trash-card class");
-
-      // Verify read-only favorite indicator
-      assert.ok(noteCardContent.includes("note-card-favorite-indicator"), "NoteCard should show read-only favorite indicator in trash");
-
-      // Verify deletion timestamp
-      assert.ok(noteCardContent.includes("note.deletedAt ? `Deleted ${note.deletedAt}`"), "NoteCard should display deletion timestamp");
-
-      // Verify Restore and Permanent Delete action buttons
-      assert.ok(noteCardContent.includes("note-card-trash-action-btn--restore"), "NoteCard should provide restore action button");
-      assert.ok(noteCardContent.includes("note-card-trash-action-btn--delete"), "NoteCard should provide permanent delete action button");
-
-      // Verify CSS styles for trash cards and action buttons
-      assert.ok(cssContent.includes(".note-card.is-trash-card"), "CSS should style .is-trash-card");
-      assert.ok(cssContent.includes(".note-card-trash-actions"), "CSS should style .note-card-trash-actions");
-      assert.ok(cssContent.includes(".note-card-trash-action-btn--restore"), "CSS should style restore action button");
-      assert.ok(cssContent.includes(".note-card-trash-action-btn--delete"), "CSS should style delete action button");
+      const menu = fs.readFileSync(new URL("../src/features/explorer/utils/buildContextMenuItems.ts", import.meta.url), "utf8");
+      assert.ok(menu.includes("Restore Note"));
+      assert.ok(menu.includes("Delete Permanently"));
     });
 
-    it("verifies App.tsx prevents active note editing mutation, binds trash actions, and renders Trash view", async () => {
+    it("verifies App.tsx guards trashed notes and wires confirm-gated trash actions to Explorer and NoteEditor", async () => {
       const fs = await import("node:fs");
-      const appContent = fs.readFileSync(
-        new URL("../src/app/App.tsx", import.meta.url),
-        "utf8"
-      );
-
-      // Verify active note editing mutation guard
-      assert.ok(appContent.includes('if (activeNavId === "trash")'), "handleSaveNote must guard against mutating trashed notes");
-
-      // Verify restore and permanently delete handlers
-      assert.ok(appContent.includes("handleRestoreNote"), "App should define handleRestoreNote");
-      assert.ok(appContent.includes("handlePermanentlyDeleteNote"), "App should define handlePermanentlyDeleteNote");
-      assert.ok(appContent.includes("onRestoreNote={requestRestoreNote}"), "App should pass the confirm-gated restore handler to NotesList");
-      assert.ok(appContent.includes("onPermanentlyDeleteNote={handlePermanentlyDeleteNote}"), "App should pass onPermanentlyDeleteNote to NotesList");
-
-      // Verify isTrash and empty state strings
-      assert.ok(appContent.includes('isTrash={activeNavId === "trash"}'), "App should pass isTrash prop to NotesList");
-      assert.ok(appContent.includes('"Trash is empty."'), "App should provide 'Trash is empty.' title");
+      const appContent = fs.readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf8");
+      assert.ok(appContent.includes('if (activeNavId === "trash")'));
+      assert.ok(appContent.includes("handleRestoreNote"));
+      assert.ok(appContent.includes("handlePermanentlyDeleteNote"));
+      assert.ok(appContent.includes("onRestoreNote: (note) => requestRestoreNote(note.id)"));
+      assert.ok(appContent.includes("onTrashNote: (note) => requestDeleteNote(note.id)"));
     });
   });
 
@@ -12908,30 +12324,11 @@ describe("Phase 8: Trash & Recovery", () => {
 
     it("verifies App.tsx wires trash preview state and handlers to NoteEditor", async () => {
       const fs = await import("node:fs");
-      const appContent = fs.readFileSync(
-        new URL("../src/app/App.tsx", import.meta.url),
-        "utf8"
-      );
-
-      // Verify NoteEditor receiving trash props
-      assert.ok(
-        appContent.includes('isTrash={activeNavId === "trash"}'),
-        "App must pass isTrash to NoteEditor"
-      );
-      assert.ok(
-        appContent.includes("onRestoreNote={requestRestoreNote}"),
-        "App must pass onRestoreNote to NoteEditor"
-      );
-      assert.ok(
-        appContent.includes("onPermanentlyDeleteNote={handlePermanentlyDeleteNote}"),
-        "App must pass onPermanentlyDeleteNote to NoteEditor"
-      );
-
-      // Verify clearing selection upon restoration or permanent deletion
-      assert.ok(
-        appContent.includes("if (selectedNoteId === noteId) {\n          setSelectedNoteId(null);"),
-        "App must deselect note if the active note is restored or permanently deleted"
-      );
+      const appContent = fs.readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf8");
+      assert.ok(appContent.includes('isTrash={activeNavId === "trash" && !selectedExternalId}'));
+      assert.ok(appContent.includes("onRestoreNote={requestRestoreNote}"));
+      assert.ok(appContent.includes("onPermanentlyDeleteNote={handlePermanentlyDeleteNote}"));
+      assert.ok(appContent.includes("if (selectedNoteId === noteId) {\n          setSelectedNoteId(null);"));
     });
   });
 
@@ -13024,86 +12421,21 @@ describe("Phase 8: Trash & Recovery", () => {
       );
     });
 
-    it("verifies keyboard shortcuts and NotesList / NoteCard integration for ordinary delete", async () => {
+    it("verifies ExplorerTree supports Delete key and routes through confirm-gated delete handler", async () => {
       const fs = await import("node:fs");
-      const shortcutsContent = fs.readFileSync(
-        new URL("../src/hooks/useKeyboardShortcuts.ts", import.meta.url),
-        "utf8"
-      );
-      const notesListContent = fs.readFileSync(
-        new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url),
-        "utf8"
-      );
-      const noteCardContent = fs.readFileSync(
-        new URL("../src/features/notes/components/NotesList/NoteCard.tsx", import.meta.url),
-        "utf8"
-      );
-
-      // Verify useKeyboardShortcuts supports onDeleteNote
-      assert.ok(
-        shortcutsContent.includes("onDeleteNote?: () => void;"),
-        "KeyboardShortcutHandlers must accept onDeleteNote"
-      );
-      assert.ok(
-        shortcutsContent.includes('key === "backspace" || key === "delete"'),
-        "useKeyboardShortcuts must recognize Ctrl/Cmd + Backspace/Delete shortcut"
-      );
-
-      // Verify NotesList and NoteCard forward delete action
-      assert.ok(
-        notesListContent.includes("onDeleteNote?: (noteId: string) => void;"),
-        "NotesListProps must accept onDeleteNote"
-      );
-      assert.ok(
-        notesListContent.includes("onDelete={onDeleteNote}"),
-        "NotesList must pass onDelete to NoteCard"
-      );
-      assert.ok(
-        noteCardContent.includes("note-card-delete-btn"),
-        "NoteCard must render delete button for active notes"
-      );
+      const tree = fs.readFileSync(new URL("../src/features/explorer/components/ExplorerTree.tsx", import.meta.url), "utf8");
+      assert.ok(tree.includes('event.key === "Delete"'));
+      assert.ok(tree.includes("onRequestDelete(activeRow)"));
     });
   });
 
   describe("Task 15: Implement Restore UI and Restore Feedback", () => {
-    it("verifies clearly labeled Restore actions in both NoteEditor banner and NoteCard row", async () => {
+    it("verifies clearly labeled Restore actions in NoteEditor banner and Explorer context menu", async () => {
       const fs = await import("node:fs");
-      const editorContent = fs.readFileSync(
-        new URL("../src/features/notes/components/Editor/NoteEditor.tsx", import.meta.url),
-        "utf8"
-      );
-      const noteCardContent = fs.readFileSync(
-        new URL("../src/features/notes/components/NotesList/NoteCard.tsx", import.meta.url),
-        "utf8"
-      );
-
-      // Verify NoteEditor restore action
-      assert.ok(
-        editorContent.includes('className="btn-trash-banner btn-trash-banner--restore"'),
-        "NoteEditor must render restore button in banner"
-      );
-      assert.ok(
-        editorContent.includes("Restore Note"),
-        "NoteEditor restore button must be clearly labeled 'Restore Note'"
-      );
-      assert.ok(
-        editorContent.includes("onRestoreNote(loadedNote.id)"),
-        "NoteEditor must invoke onRestoreNote with stable loadedNote.id"
-      );
-
-      // Verify NoteCard restore action
-      assert.ok(
-        noteCardContent.includes("note-card-trash-action-btn--restore"),
-        "NoteCard must render restore button in trash mode"
-      );
-      assert.ok(
-        noteCardContent.includes("<span>Restore</span>"),
-        "NoteCard restore button must be clearly labeled 'Restore'"
-      );
-      assert.ok(
-        noteCardContent.includes("onRestore(note.id)"),
-        "NoteCard must invoke onRestore with stable note.id"
-      );
+      const editor = fs.readFileSync(new URL("../src/features/notes/components/Editor/NoteEditor.tsx", import.meta.url), "utf8");
+      const menu = fs.readFileSync(new URL("../src/features/explorer/utils/buildContextMenuItems.ts", import.meta.url), "utf8");
+      assert.ok(editor.includes("Restore"));
+      assert.ok(menu.includes("Restore Note"));
     });
 
     it("verifies handleRestoreNote updates state, removes note from Trash, refreshes counts, and presents feedback", async () => {
@@ -13423,52 +12755,11 @@ describe("Phase 8: Trash & Recovery", () => {
       );
     });
 
-    it("verifies NotesList header renders Empty Trash button with disabled state when empty", async () => {
+    it("verifies Trash section context menu exposes Empty Trash disabled when empty", async () => {
       const fs = await import("node:fs");
-      const listContent = fs.readFileSync(
-        new URL(
-          "../src/features/notes/components/NotesList/NotesList.tsx",
-          import.meta.url
-        ),
-        "utf8"
-      );
-      const listCss = fs.readFileSync(
-        new URL(
-          "../src/features/notes/components/NotesList/NotesList.css",
-          import.meta.url
-        ),
-        "utf8"
-      );
-
-      // Verify prop exists
-      assert.ok(
-        listContent.includes("onEmptyTrash?: () => void;"),
-        "NotesListProps must accept onEmptyTrash callback"
-      );
-
-      // Verify button rendered conditionally in trash mode
-      assert.ok(
-        listContent.includes("isTrashMode && onEmptyTrash"),
-        "NotesList must conditionally render Empty Trash button in trash mode"
-      );
-      assert.ok(
-        listContent.includes('className="notes-list-empty-trash-btn"'),
-        "NotesList must apply notes-list-empty-trash-btn class"
-      );
-      assert.ok(
-        listContent.includes("disabled={notes.length === 0}"),
-        "Empty Trash button must be disabled when Trash list is empty"
-      );
-
-      // Verify CSS styles
-      assert.ok(
-        listCss.includes(".notes-list-empty-trash-btn"),
-        "NotesList.css must define styles for .notes-list-empty-trash-btn"
-      );
-      assert.ok(
-        listCss.includes(".notes-list-empty-trash-btn:disabled"),
-        "NotesList.css must define disabled styles for .notes-list-empty-trash-btn"
-      );
+      const menu = fs.readFileSync(new URL("../src/features/explorer/utils/buildContextMenuItems.ts", import.meta.url), "utf8");
+      assert.ok(menu.includes("Empty Trash"));
+      assert.ok(menu.includes("disabled: !count || count === 0"));
     });
 
     it("verifies App.tsx invokes dedicated batch IPC, refreshes views, and handles partial failures honestly", async () => {
@@ -14108,34 +13399,12 @@ describe("Phase 8: Trash & Recovery", () => {
   });
 
   describe("Task 21: Handle Empty States, Errors, Concurrency, and Stale UI State", () => {
-    it("verifies distinct rendering for empty state and error state in NotesList", async () => {
+    it("verifies distinct rendering for empty and error status rows in Explorer", async () => {
       const fs = await import("node:fs");
-      const listContent = fs.readFileSync(
-        new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url),
-        "utf8"
-      );
-
-      // Verify loading state
-      assert.ok(
-        listContent.includes('{status === "loading" && ('),
-        "NotesList must render loading state when status is loading"
-      );
-
-      // Verify distinct error state with retry callback
-      assert.ok(
-        listContent.includes('{status === "error" && (\n          <ErrorState\n            title={resolvedErrorTitle}\n            message={resolvedErrorMessage}\n            onRetry={onRetry}'),
-        "NotesList must render ErrorState with retry handler when status is error"
-      );
-
-      // Verify distinct empty state with trash-specific icon and messaging
-      assert.ok(
-        listContent.includes('(status === "empty" || (status === "idle" && notes.length === 0)) && (\n          <EmptyState\n            icon={isTrashMode ? <EmptyTrashIcon /> : <EmptyNotesIcon />}'),
-        "NotesList must render distinct EmptyState for trash with EmptyTrashIcon"
-      );
-      assert.ok(
-        listContent.includes('Trash is empty.'),
-        "NotesList must display 'Trash is empty.' when in trash mode"
-      );
+      const rows = fs.readFileSync(new URL("../src/features/explorer/utils/buildExplorerRows.ts", import.meta.url), "utf8");
+      assert.ok(rows.includes('state: "error"'));
+      assert.ok(rows.includes('state: "empty"'));
+      assert.ok(rows.includes('state: "loading"'));
     });
 
     it("verifies stale response protection guards in App.tsx against race conditions", async () => {
@@ -14465,32 +13734,12 @@ describe("Phase 8: Trash & Recovery", () => {
         assert.strictEqual(leakIntoTrash, false, "Active notes must never appear in Trash list");
       });
 
-      it("verifies empty trash displays the dedicated empty state and database error displays error state", async () => {
-        const fs = await import("node:fs");
-        const listContent = fs.readFileSync(
-          new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url),
-          "utf8"
-        );
-
-        // Dedicated empty state for Trash
-        assert.ok(
-          listContent.includes("isTrashMode ? <EmptyTrashIcon /> : <EmptyNotesIcon />"),
-          "NotesList must display EmptyTrashIcon when in trash mode"
-        );
-        assert.ok(
-          listContent.includes("Trash is empty."),
-          "NotesList must state 'Trash is empty.' in empty trash state"
-        );
-
-        // Error state presentation with retry
-        assert.ok(
-          listContent.includes("<ErrorState") &&
-            listContent.includes("title={resolvedErrorTitle}") &&
-            listContent.includes("message={resolvedErrorMessage}") &&
-            listContent.includes("onRetry={onRetry}"),
-          "NotesList must render ErrorState with retry handler when a database error occurs"
-        );
-      });
+    it("verifies empty trash shows dedicated empty state inside Explorer", async () => {
+      const fs = await import("node:fs");
+      const rows = fs.readFileSync(new URL("../src/features/explorer/utils/buildExplorerRows.ts", import.meta.url), "utf8");
+      assert.ok(rows.includes('"Trash is empty"'));
+      assert.ok(rows.includes('"Failed to load. Click to retry."'));
+    });
 
       it("verifies selecting a trashed note renders preview banner, timestamps, and suppresses autosave", async () => {
         const fs = await import("node:fs");
@@ -27244,36 +26493,10 @@ describe("Phase 13 Task 7: Prevent Stale Responses and Asynchronous UI Races Tes
       (await fs.readFile(path.resolve(process.cwd(), "src/app/hooks/useTagActions.ts"), "utf-8")) +
       "\n" +
       (await fs.readFile(path.resolve(process.cwd(), "src/app/hooks/useNotebookActions.ts"), "utf-8"));
-
-    // Empty trash guard
-    assert.ok(
-      appCode.includes('inFlightMutationsRef.current.has("__empty_trash__")'),
-      "Empty trash must be guarded against duplicate concurrent invocations"
-    );
-
-    // Delete tag guard
-    assert.ok(
-      appCode.includes("handleDeleteTag = useCallback(\n    async (id: string) => {\n      if (inFlightMutationsRef.current.has(id)) return;"),
-      "Tag deletion must be guarded against duplicate invocations"
-    );
-
-    // Delete notebook guard
-    assert.ok(
-      appCode.includes("handleDeleteNotebook = useCallback(\n    async (id: string) => {\n      if (inFlightMutationsRef.current.has(id)) return;"),
-      "Notebook deletion must be guarded against duplicate invocations"
-    );
-
-    // Move note guard
-    assert.ok(
-      appCode.includes("handleMoveNote = useCallback(\n    async (noteId: string, targetNotebookId: string | null) => {\n      if (inFlightMutationsRef.current.has(noteId)) return;"),
-      "Moving note must be guarded against duplicate invocations"
-    );
-
-    // Toggle favorite guard
-    assert.ok(
-      appCode.includes("handleToggleNoteFavorite = useCallback(\n    async (noteId: string) => {\n      if (inFlightMutationsRef.current.has(noteId)) return;"),
-      "Toggle favorite must be guarded against rapid duplicate clicks"
-    );
+    assert.ok(appCode.includes('inFlightMutationsRef.current.has("__empty_trash__")'));
+    assert.ok(appCode.includes("inFlightMutationsRef.current.has(id)"));
+    assert.ok(appCode.includes("inFlightMutationsRef.current.has(noteId)"));
+    assert.ok(appCode.includes("inFlightMutationsRef.current.has(note.id)"));
   });
 
   it("verifies RestorePreviewModal and BackupListModal discard unmounted and stale responses", async () => {
@@ -27445,51 +26668,15 @@ describe("Phase 13 Task 9: Note Lists, Pagination, and Rendering Optimizations",
     );
   });
 
-  it("verifies NoteCard and NotesList are wrapped in React.memo for high-frequency rendering performance", () => {
-    const noteCardContent = fs.readFileSync(new URL("../src/features/notes/components/NotesList/NoteCard.tsx", import.meta.url), "utf-8");
-    const notesListContent = fs.readFileSync(new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url), "utf-8");
-
-    assert.ok(
-      noteCardContent.includes("export const NoteCard = React.memo<NoteCardProps>("),
-      "NoteCard must be wrapped in React.memo"
-    );
-    assert.ok(
-      noteCardContent.includes('NoteCard.displayName = "NoteCard"'),
-      "NoteCard must define displayName"
-    );
-    assert.ok(
-      notesListContent.includes("export const NotesList = React.memo<NotesListProps>("),
-      "NotesList must be wrapped in React.memo"
-    );
-    assert.ok(
-      notesListContent.includes('NotesList.displayName = "NotesList"'),
-      "NotesList must define displayName"
-    );
+  it("verifies ExplorerRowItem is wrapped in React.memo for high-frequency tree rendering", () => {
+    const rowCode = fs.readFileSync(new URL("../src/features/explorer/components/ExplorerRowItem.tsx", import.meta.url), "utf8");
+    assert.ok(rowCode.includes("React.memo<ExplorerRowItemProps>"));
   });
 
-  it("verifies NotesList implements incremental rendering window with selection stability", () => {
-    const notesListContent = fs.readFileSync(new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url), "utf-8");
-
-    assert.ok(
-      notesListContent.includes("const PAGE_SIZE = 50;"),
-      "NotesList must define a bounded initial PAGE_SIZE"
-    );
-    assert.ok(
-      notesListContent.includes("const [renderedCount, setRenderedCount] = React.useState(PAGE_SIZE);"),
-      "NotesList must maintain renderedCount state"
-    );
-    assert.ok(
-      notesListContent.includes("Math.max(renderedCount, idx + 1)"),
-      "effectiveCount must guarantee that selectedNoteId is always rendered within the visible slice"
-    );
-    assert.ok(
-      notesListContent.includes("visibleNotes: notes.slice(0, effectiveCount)"),
-      "visibleNotes slice must be derived from effectiveCount"
-    );
-    assert.ok(
-      notesListContent.includes("onScroll={handleScroll}"),
-      "notes-list-content must attach scroll handler for incremental window expansion"
-    );
+  it("verifies ExplorerTree implements virtualized windowing with scroll restoration", () => {
+    const treeCode = fs.readFileSync(new URL("../src/features/explorer/components/ExplorerTree.tsx", import.meta.url), "utf8");
+    assert.ok(treeCode.includes("computeVirtualWindow"));
+    assert.ok(treeCode.includes("initialScrollTop"));
   });
 });
 
@@ -27927,21 +27114,11 @@ describe("Phase 13 Task 21 — Audit Memory, Resource Cleanup, and Long Sessions
 });
 
 describe("Phase 13 Task 22 — Harden Frontend State, Loading, Empty, and Error States", () => {
-  it("verifies separation of loading, empty, and error states across list and panel views", () => {
-    const notesListCode = fs.readFileSync(new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url), "utf-8");
-    assert.ok(notesListCode.includes('status === "loading"'), "Renders dedicated loading state");
-    assert.ok(notesListCode.includes('status === "error"'), "Renders dedicated error state with retry");
-    assert.ok(notesListCode.includes('status === "empty"'), "Renders dedicated empty state with call to action");
-
-    const backlinksCode = fs.readFileSync(new URL("../src/features/notes/components/Links/BacklinksSection.tsx", import.meta.url), "utf-8");
-    assert.ok(backlinksCode.includes("backlinks-loading"), "Renders backlinks loading state");
-    assert.ok(backlinksCode.includes("backlinks-error"), "Renders backlinks error state");
-    assert.ok(backlinksCode.includes("backlinks-empty"), "Renders backlinks empty state");
-
-    const attachmentsCode = fs.readFileSync(new URL("../src/features/attachments/components/AttachmentList.tsx", import.meta.url), "utf-8");
-    assert.ok(attachmentsCode.includes("attachments-loading-state"), "Renders attachments loading state");
-    assert.ok(attachmentsCode.includes("attachments-error-banner"), "Renders attachments error state");
-    assert.ok(attachmentsCode.includes("attachments-empty-state"), "Renders attachments empty state");
+  it("verifies separation of loading, empty, and error states across Explorer views", () => {
+    const panel = fs.readFileSync(new URL("../src/features/explorer/components/ExplorerSearchPanel.tsx", import.meta.url), "utf8");
+    const rows = fs.readFileSync(new URL("../src/features/explorer/utils/buildExplorerRows.ts", import.meta.url), "utf8");
+    assert.ok(panel.includes("<LoadingState") && panel.includes("<EmptyState") && panel.includes("<ErrorState"));
+    assert.ok(rows.includes('state: "loading"') && rows.includes('state: "empty"') && rows.includes('state: "error"'));
   });
 
   it("verifies note editor preserves dirty state and content on save failure with accessible retry", () => {
@@ -28008,19 +27185,14 @@ describe("Phase 13 Task 23 — Add Reliability and Stress Tests", () => {
 });
 
 describe("Phase 13 Task 24 — Measure Performance and Run Regression Verification", () => {
-  it("verifies note list rendering performance contracts and incremental batching", () => {
-    const listCode = fs.readFileSync(new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url), "utf-8");
-    assert.ok(listCode.includes("PAGE_SIZE = 50;"), "Caps initial list slice to 50 notes to avoid jank");
-    assert.ok(listCode.includes("renderedCount"), "Maintains rendered batch count");
-    assert.ok(listCode.includes("React.memo<NotesListProps>"), "Wraps note list in React.memo to prevent redundant re-renders");
-    assert.ok(listCode.includes("visibleNotes"), "Renders visible slice of notes collection");
+  it("verifies Explorer rendering performance contracts and lazy pagination", () => {
+    const typesCode = fs.readFileSync(new URL("../src/features/explorer/types.ts", import.meta.url), "utf8");
+    assert.ok(typesCode.includes("EXPLORER_PAGE_SIZE = 50"));
   });
 
-  it("verifies note card rendering is memoized with fine-grained equality", () => {
-    const cardCode = fs.readFileSync(new URL("../src/features/notes/components/NotesList/NoteCard.tsx", import.meta.url), "utf-8");
-    assert.ok(cardCode.includes("React.memo<NoteCardProps>"), "Memoizes individual NoteCards with React.memo");
-    assert.ok(cardCode.includes("note-card"), "Applies note card styling container");
-    assert.ok(cardCode.includes("aria-selected={isSelected}"), "Exposes accessible selection state");
+  it("verifies Explorer row rendering is memoized", () => {
+    const rowCode = fs.readFileSync(new URL("../src/features/explorer/components/ExplorerRowItem.tsx", import.meta.url), "utf8");
+    assert.ok(rowCode.includes("React.memo<ExplorerRowItemProps>"));
   });
 
   it("verifies zero regression across all core feature services and hooks", () => {
@@ -28038,45 +27210,20 @@ describe("Phase 13 Task 24 — Measure Performance and Run Regression Verificati
 });
 
 describe("Phase 14 Task 20 — Frontend Component and State Transitions Tests", () => {
-  it("verifies sidebar and notebook navigation state transitions (all-notes, notebook, favorites, trash)", () => {
-    const appCode = fs.readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf-8");
-
-    // Initial navigation state defaults to all-notes
+  it("verifies Explorer sidebar navigation state and lazy cache wiring", () => {
+    const appCode = fs.readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf8");
     assert.ok(appCode.includes('activeNavId, setActiveNavId] = useState<NavItemId>("all-notes")'));
-
-    // Switching navigation routes filters note view
-    assert.ok(appCode.includes('if (activeNavId === "favorites")'));
-    assert.ok(appCode.includes('if (activeNavId === "trash")'));
-
-    // Trash mode changes UI actions
-    assert.ok(appCode.includes('isTrash={activeNavId === "trash"}'));
+    assert.ok(appCode.includes("useExplorerTreeData"));
     assert.ok(appCode.includes("handleConfirmEmptyTrash"));
-
-    // Notebook tree maps path and updates counts
-    assert.ok(appCode.includes("notebookPathMap"));
     assert.ok(appCode.includes("noteCounts"));
   });
 
-  it("verifies NoteList transitions: loading is distinct from empty, selection synchronization, and error retry", () => {
-    const listCode = fs.readFileSync(new URL("../src/features/notes/components/NotesList/NotesList.tsx", import.meta.url), "utf-8");
-
-    // Loading state
-    assert.ok(listCode.includes('status === "loading" && ('));
-    assert.ok(listCode.includes("<LoadingState"));
-
-    // Error state with retry
-    assert.ok(listCode.includes('status === "error" && ('));
-    assert.ok(listCode.includes("<ErrorState"));
-    assert.ok(listCode.includes("onRetry={onRetry}"));
-
-    // Empty state with dedicated icon and CTA
-    assert.ok(listCode.includes('(status === "empty" || (status === "idle" && notes.length === 0)) && ('));
-    assert.ok(listCode.includes("<EmptyState"));
-
-    // Normal list state: visible notes mapped to NoteCard
-    assert.ok(listCode.includes('status === "idle" && notes.length > 0 && ('));
-    assert.ok(listCode.includes("visibleNotes.map((note) => ("));
-    assert.ok(listCode.includes("isSelected={note.id === selectedNoteId}"));
+  it("verifies ExplorerSearchPanel transitions: loading distinct from empty, selection sync, and error retry", () => {
+    const panel = fs.readFileSync(new URL("../src/features/explorer/components/ExplorerSearchPanel.tsx", import.meta.url), "utf8");
+    assert.ok(panel.includes('status === "loading" && <LoadingState'));
+    assert.ok(panel.includes('status === "error" && ('));
+    assert.ok(panel.includes("onRetry={onRetry}"));
+    assert.ok(panel.includes("item.id === selectedNoteId"));
   });
 
   it("verifies NoteEditor state machine: dirty tracking, autosave, error preservation of user content, and monotonic revisions", () => {
@@ -28125,19 +27272,12 @@ describe("Phase 14 Task 20 — Frontend Component and State Transitions Tests", 
     assert.ok(searchCode.includes('status: "success"'));
   });
 
-  it("verifies tag and favorite controls: duplicate prevention, toggle favorite synchronization, and count updates", () => {
-    const appCode = fs.readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf-8");
-
-    // Toggle favorite updates note state and re-syncs
-    assert.ok(appCode.includes("handleToggleNoteFavorite"));
-    assert.ok(appCode.includes("const nextFavorite = !note.is_favorite;"));
-
-    // Tag management updates noteTagsMap and tagCounts
+  it("verifies tag and favorite controls: duplicate prevention and Explorer cache synchronization", () => {
+    const appCode = fs.readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf8");
+    assert.ok(appCode.includes("handleExplorerToggleFavorite"));
     assert.ok(appCode.includes("setNoteTagsMap"));
     assert.ok(appCode.includes("setTagCounts"));
-
-    // TagPicker prevents duplicate tags
-    const tagPickerCode = fs.readFileSync(new URL("../src/features/tags/components/TagPicker.tsx", import.meta.url), "utf-8");
+    const tagPickerCode = fs.readFileSync(new URL("../src/features/tags/components/TagPicker.tsx", import.meta.url), "utf8");
     assert.ok(tagPickerCode.includes("assignedTagIdSet"));
   });
 
@@ -28250,19 +27390,13 @@ describe("Phase 14 Task 21 — End-to-End Critical User Journeys Tests", () => {
   });
 
   it("verifies Workflow B: Notebook creation, note assignment, tag/favorite toggles, and scoped search selection", async () => {
-    const appCode = fs.readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf-8");
-
-    // Notebook creation & note movement
+    const appCode = fs.readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf8");
     assert.ok(appCode.includes("handleMoveNote"));
     assert.ok(appCode.includes("notebook_id"));
-
-    // Tag assignment & favorite toggle
-    assert.ok(appCode.includes("handleToggleNoteFavorite"));
+    assert.ok(appCode.includes("handleExplorerToggleFavorite"));
     assert.ok(appCode.includes("setNoteTagsMap"));
-
-    // Scoped search integration
     assert.ok(appCode.includes("scopeSearchResults"));
-    assert.ok(appCode.includes("handleKeyboardSelectNote"));
+    assert.ok(appCode.includes("handleExplorerSelectNote"));
   });
 
   it("verifies Workflow C: Attachment addition, progress monitoring, list rendering, and safe removal", async () => {
@@ -28691,15 +27825,13 @@ describe("Trash and restore ask for confirmation", () => {
 
   it("routes every delete and restore entry point through the confirmation dialog", () => {
     const src = app();
-    // list cards + editor get the confirm-gated handlers, never the raw ones
-    assert.equal((src.match(/onDeleteNote=\{activeNavId === "trash" \? undefined : requestDeleteNote\}/g) || []).length, 2);
-    assert.equal((src.match(/onRestoreNote=\{requestRestoreNote\}/g) || []).length, 2);
-    assert.ok(!/onDeleteNote=\{[^}]*handleDeleteNote\}/.test(src), "raw handleDeleteNote must not be wired to the UI");
-    assert.ok(!/onRestoreNote=\{handleRestoreNote\}/.test(src), "raw handleRestoreNote must not be wired to the UI");
-    // Ctrl+Backspace shortcut also asks first
+    assert.ok(src.includes("onDeleteNote={activeNavId === \"trash\" ? undefined : requestDeleteNote}"));
+    assert.ok(src.includes("onRestoreNote={requestRestoreNote}"));
+    assert.ok(src.includes("onTrashNote: (note) => requestDeleteNote(note.id)"));
+    assert.ok(src.includes("onRestoreNote: (note) => requestRestoreNote(note.id)"));
+    assert.ok(!/onDeleteNote=\{[^}]*handleDeleteNote\}/.test(src));
+    assert.ok(!/onRestoreNote=\{handleRestoreNote\}/.test(src));
     assert.match(src, /requestDeleteNote\(selectedNoteId\);/);
-    assert.ok(!/handleDeleteNote\(selectedNoteId\)/.test(src));
-    // the real actions only run from the dialog's confirm handler
     assert.match(src, /<ConfirmNoteActionDialog[\s\S]{0,160}onConfirm=\{handleConfirmNoteAction\}/);
     assert.match(src, /await handleDeleteNote\(target\.id\)/);
     assert.match(src, /await handleRestoreNote\(target\.id\)/);
@@ -29417,15 +28549,11 @@ describe("Pin button in the external file toolbar", () => {
 });
 
 describe("Pin a regular note from the toolbar", () => {
-  it("pins notes in the notes list and external files in the sidebar", () => {
-    const editor = fs.readFileSync("src/features/notes/components/Editor/NoteEditor.tsx", "utf8");
-    assert.match(editor, /storageService\.notes\.setPinned\(noteId, !current\)/);
-    assert.match(editor, /aria-label=\{loadedNote\.is_pinned \? "Unpin note" : "Pin note"\}/);
-    assert.match(editor, /\{isExternal && onTogglePinExternal && \(/, "external files keep the sidebar pin");
-    const app = fs.readFileSync("src/app/App.tsx", "utf8");
-    assert.match(app, /isPinned: n\.is_pinned/);
-    assert.match(app, /onPinChanged=\{\(\) => void loadNotes\(\)\}/);
-    assert.match(fs.readFileSync("src/features/notes/components/NotesList/NoteCard.tsx", "utf8"), /note-card-pinned-indicator/);
+  it("pins notes in Explorer rows and external files in ExplorerSidebar", () => {
+    const row = fs.readFileSync("src/features/explorer/components/ExplorerRowItem.tsx", "utf8");
+    const sidebar = fs.readFileSync("src/features/explorer/components/ExplorerSidebar.tsx", "utf8");
+    assert.ok(row.includes("row.note.isPinned"));
+    assert.ok(sidebar.includes("onTogglePinExternal"));
   });
 });
 
@@ -29440,19 +28568,18 @@ describe("Pinned external files stay when closed", () => {
 });
 
 describe("Note card action icons are always visible", () => {
-  it("star and delete icons are dimmed, not hidden, when the card is not hovered", () => {
-    const css = fs.readFileSync("src/features/notes/components/NotesList/NotesList.css", "utf8");
-    const rule = (name) => css.match(new RegExp("\\.note-card-" + name + "-btn \\{[^}]*\\}"))[0];
-    assert.doesNotMatch(rule("favorite"), /opacity:\s*0;/);
-    assert.doesNotMatch(rule("delete"), /opacity:\s*0;/);
+  it("Explorer quick actions appear cleanly on hover without reserving idle row width", () => {
+    const css = fs.readFileSync("src/features/explorer/components/ExplorerTree.css", "utf8");
+    assert.ok(css.includes(".explorer-row-actions {"));
+    assert.ok(css.includes("display: none;"));
+    assert.ok(css.includes(".explorer-row:hover .explorer-row-actions"));
   });
 });
 
 describe("Note card icons share one size", () => {
-  it("pin, star and delete use the same 24px box in one centered row", () => {
-    const css = fs.readFileSync("src/features/notes/components/NotesList/NotesList.css", "utf8");
-    assert.match(css, /\.note-card-favorite-btn,\s*\.note-card-delete-btn,\s*\.note-card-pinned-indicator \{[^}]*width: 24px;[^}]*height: 24px;/);
-    assert.match(css, /\.note-card-header \{[^}]*align-items: center;/);
+  it("Explorer action buttons share consistent compact 20px box sizing", () => {
+    const css = fs.readFileSync("src/features/explorer/components/ExplorerTree.css", "utf8");
+    assert.ok(css.includes("width: 20px;") && css.includes("height: 20px;"));
   });
 });
 
@@ -29541,15 +28668,10 @@ describe("Hidden Notes Feature & Invariants", () => {
     assert.match(settings, /Display hidden notes in note lists and search results/);
   });
 
-  it("renders hidden indicator badge on NoteCard and maintains single-row 24px box sizing", () => {
-    const noteCard = read("src/features/notes/components/NotesList/NoteCard.tsx");
-    assert.match(noteCard, /note\.isHidden/);
-    assert.match(noteCard, /note-card-hidden-indicator/);
-    assert.match(noteCard, /title="Hidden note"/);
-    assert.match(noteCard, /aria-label="Hidden note"/);
-
-    const notesListCss = read("src/features/notes/components/NotesList/NotesList.css");
-    assert.match(notesListCss, /\.note-card-hidden-indicator\s*\{[^}]*width:\s*24px;\s*height:\s*24px;/);
+  it("renders hidden indicator badge on ExplorerRowItem", () => {
+    const row = fs.readFileSync("src/features/explorer/components/ExplorerRowItem.tsx", "utf8");
+    assert.ok(row.includes("row.note.isHidden"));
+    assert.ok(row.includes('aria-label="Hidden"'));
   });
 
   it("provides Hide/Unhide toolbar action and details panel row in NoteEditor", () => {

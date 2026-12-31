@@ -112,9 +112,7 @@
      ========================================================================== */
   --topbar-height: 48px;
   --sidebar-min-width: 200px;
-  --sidebar-default-width: 240px;
-  --notes-list-min-width: 260px;
-  --notes-list-default-width: 320px;
+  --sidebar-default-width: 260px;
 }
 
 /* ==========================================================================
