@@ -1854,9 +1854,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             type="button"
             className={`toolbar-btn ${isMetadataOpen ? "is-active" : ""}`}
             title="Note Details (Metadata)"
-            aria-label="Toggle note details"
+            aria-label="Open note details"
+            aria-haspopup="dialog"
             aria-pressed={isMetadataOpen}
-            onClick={() => setIsMetadataOpen((prev) => !prev)}
+            onClick={() => setIsMetadataOpen(true)}
           >
             <InfoIcon />
           </button>
@@ -2150,26 +2151,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           />
           )}
 
-          {/* Note Metadata Details Panel (Task 30) */}
-          <NoteMetadataPanel
-            isOpen={isMetadataOpen}
-            onToggle={() => setIsMetadataOpen((prev) => !prev)}
-            notebookPath={isExternal ? "External file" : notebookPath || notebookName || "Unfiled"}
-            noteTags={noteTags}
-            createdAt={loadedNote?.created_at}
-            modifiedAt={loadedNote?.modified_at}
-            format={format}
-            isFavorite={loadedNote?.is_favorite}
-            isHidden={loadedNote?.is_hidden}
-            wordCount={wordCount}
-            characterCount={content.length}
-            byteSize={byteSize}
-            attachmentCount={attachmentCount}
-            onMoveNote={!isReadOnly && !isExternal && onMoveNote && loadedNote ? () => onMoveNote(loadedNote) : undefined}
-            onToggleFavorite={!isReadOnly && !isExternal ? handleToggleFavorite : undefined}
-            onToggleHide={!isReadOnly && !isExternal ? handleToggleHideNote : undefined}
-          />
-
           {/* Note File Attachments (Phase 7, Tasks 11-19) */}
           {/* <AttachmentList noteId={noteId} /> */}
           {!isExternal && (
@@ -2317,6 +2298,29 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         initialLabel={linkPickerInitialLabel}
         includeHidden={showHiddenNotes}
       />
+
+      {/* Note Details Modal */}
+      {loadedNote && (
+        <NoteMetadataPanel
+          isOpen={isMetadataOpen}
+          onClose={() => setIsMetadataOpen(false)}
+          notebookPath={isExternal ? "External file" : notebookPath || notebookName || "Unfiled"}
+          noteTags={noteTags}
+          createdAt={loadedNote.created_at}
+          modifiedAt={loadedNote.modified_at}
+          format={format}
+          isFavorite={loadedNote.is_favorite}
+          isHidden={loadedNote.is_hidden}
+          descriptionWordCount={!isExternal ? descriptionWordCount : 0}
+          wordCount={wordCount}
+          characterCount={content.length}
+          byteSize={byteSize}
+          attachmentCount={attachmentCount}
+          onMoveNote={!isReadOnly && !isExternal && onMoveNote ? () => onMoveNote(loadedNote) : undefined}
+          onToggleFavorite={!isReadOnly && !isExternal ? handleToggleFavorite : undefined}
+          onToggleHide={!isReadOnly && !isExternal ? handleToggleHideNote : undefined}
+        />
+      )}
 
       {/* Export Note Modal (Phase 10, Task 14) */}
       {loadedNote && (

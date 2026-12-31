@@ -1,11 +1,13 @@
 import React from "react";
+import { Modal } from "../../../../components/ui/Modal/Modal";
 import type { Tag } from "../../../../services/storage";
+import { MAX_NOTE_DESCRIPTION_WORDS } from "../../../../services/storage/limits";
 import { getFormatDisplayName } from "../../types";
 import "./NoteMetadataPanel.css";
 
 export interface NoteMetadataPanelProps {
   isOpen: boolean;
-  onToggle: () => void;
+  onClose: () => void;
   notebookPath?: string | null;
   noteTags?: Tag[];
   createdAt?: string | null;
@@ -13,6 +15,7 @@ export interface NoteMetadataPanelProps {
   format?: string;
   isFavorite?: boolean;
   isHidden?: boolean;
+  descriptionWordCount?: number;
   wordCount?: number;
   characterCount?: number;
   byteSize?: number;
@@ -42,7 +45,7 @@ function formatTimestamp(isoString?: string | null): string {
 
 export const NoteMetadataPanel: React.FC<NoteMetadataPanelProps> = ({
   isOpen,
-  onToggle,
+  onClose,
   notebookPath = "Unfiled",
   noteTags = [],
   createdAt,
@@ -50,6 +53,7 @@ export const NoteMetadataPanel: React.FC<NoteMetadataPanelProps> = ({
   format = "txt",
   isFavorite = false,
   isHidden = false,
+  descriptionWordCount = 0,
   wordCount = 0,
   characterCount = 0,
   byteSize = 0,
@@ -59,134 +63,131 @@ export const NoteMetadataPanel: React.FC<NoteMetadataPanelProps> = ({
   onToggleHide,
 }) => {
   return (
-    <div className={`note-metadata-panel ${isOpen ? "is-open" : "is-collapsed"}`}>
-      <button
-        type="button"
-        className="note-metadata-toggle-btn"
-        onClick={onToggle}
-        aria-expanded={isOpen}
-        aria-label="Toggle note details"
-      >
-        <span className="note-metadata-header-title">NOTE DETAILS</span>
-        <span className="note-metadata-chevron">{isOpen ? "▲" : "▼"}</span>
-      </button>
-
-      {isOpen && (
-        <div className="note-metadata-content" role="region" aria-label="Note metadata details">
-          <div className="note-metadata-grid">
-            <div className="note-metadata-row">
-              <span className="note-metadata-label">Notebook</span>
-              <span className="note-metadata-value">
-                {notebookPath || "Unfiled"}
-                {onMoveNote && (
-                  <button
-                    type="button"
-                    className="note-metadata-action-btn"
-                    onClick={onMoveNote}
-                    title="Move note to different notebook"
-                    aria-label="Move note to different notebook"
-                  >
-                    Move
-                  </button>
-                )}
-              </span>
-            </div>
-
-            <div className="note-metadata-row">
-              <span className="note-metadata-label">Tags</span>
-              <span className="note-metadata-value">
-                {noteTags.length > 0 ? (
-                  <span className="note-metadata-tags">
-                    {noteTags.map((tag) => (
-                      <span key={tag.id} className="note-metadata-tag-chip">
-                        #{tag.name}
-                      </span>
-                    ))}
-                  </span>
-                ) : (
-                  <span className="note-metadata-muted">None</span>
-                )}
-              </span>
-            </div>
-
-            <div className="note-metadata-row is-informational">
-              <span className="note-metadata-label">Created</span>
-              <span className="note-metadata-value">{formatTimestamp(createdAt)}</span>
-            </div>
-
-            <div className="note-metadata-row is-informational">
-              <span className="note-metadata-label">Modified</span>
-              <span className="note-metadata-value">{formatTimestamp(modifiedAt)}</span>
-            </div>
-
-            <div className="note-metadata-row is-informational">
-              <span className="note-metadata-label">Format</span>
-              <span className="note-metadata-value">
-                {getFormatDisplayName(format)}
-              </span>
-            </div>
-
-            <div className="note-metadata-row">
-              <span className="note-metadata-label">Favorite</span>
-              <span className="note-metadata-value">
-                {isFavorite ? "Yes" : "No"}
-                {onToggleFavorite && (
-                  <button
-                    type="button"
-                    className="note-metadata-action-btn"
-                    onClick={onToggleFavorite}
-                    title={isFavorite ? "Remove from favorites" : "Add to favorites"}
-                    aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
-                    aria-pressed={isFavorite}
-                  >
-                    {isFavorite ? "Unstar" : "Star"}
-                  </button>
-                )}
-              </span>
-            </div>
-
-            <div className="note-metadata-row">
-              <span className="note-metadata-label">Hidden</span>
-              <span className="note-metadata-value">
-                {isHidden ? (
-                  <span className="note-metadata-badge-hidden">Yes</span>
-                ) : (
-                  "No"
-                )}
-                {onToggleHide && (
-                  <button
-                    type="button"
-                    className="note-metadata-action-btn"
-                    onClick={onToggleHide}
-                    title={isHidden ? "Unhide note" : "Hide note"}
-                    aria-label={isHidden ? "Unhide note" : "Hide note"}
-                    aria-pressed={isHidden}
-                  >
-                    {isHidden ? "Unhide" : "Hide"}
-                  </button>
-                )}
-              </span>
-            </div>
-
-            <div className="note-metadata-row is-informational">
-              <span className="note-metadata-label">Length</span>
-              <span className="note-metadata-value">
-                {wordCount} words, {characterCount} chars ({byteSize} bytes)
-              </span>
-            </div>
-
-            <div className="note-metadata-row is-informational">
-              <span className="note-metadata-label">Attachments</span>
-              <span className="note-metadata-value">
-                {attachmentCount > 0
-                  ? `${attachmentCount} file${attachmentCount === 1 ? "" : "s"}`
-                  : "None"}
-              </span>
-            </div>
-          </div>
+    <Modal isOpen={isOpen} onClose={onClose} title="Note Details" maxWidth="460px">
+      <div className="note-metadata-grid" role="region" aria-label="Note metadata details">
+        <div className="note-metadata-row">
+          <span className="note-metadata-label">Notebook</span>
+          <span className="note-metadata-value">
+            {notebookPath || "Unfiled"}
+            {onMoveNote && (
+              <button
+                type="button"
+                className="note-metadata-action-btn"
+                onClick={() => {
+                  onClose();
+                  onMoveNote();
+                }}
+                title="Move note to different notebook"
+                aria-label="Move note to different notebook"
+              >
+                Move
+              </button>
+            )}
+          </span>
         </div>
-      )}
-    </div>
+
+        <div className="note-metadata-row">
+          <span className="note-metadata-label">Tags</span>
+          <span className="note-metadata-value">
+            {noteTags.length > 0 ? (
+              <span className="note-metadata-tags">
+                {noteTags.map((tag) => (
+                  <span key={tag.id} className="note-metadata-tag-chip">
+                    #{tag.name}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <span className="note-metadata-muted">None</span>
+            )}
+          </span>
+        </div>
+
+        <div className="note-metadata-row is-informational">
+          <span className="note-metadata-label">Created</span>
+          <span className="note-metadata-value">{formatTimestamp(createdAt)}</span>
+        </div>
+
+        <div className="note-metadata-row is-informational">
+          <span className="note-metadata-label">Modified</span>
+          <span className="note-metadata-value">{formatTimestamp(modifiedAt)}</span>
+        </div>
+
+        <div className="note-metadata-row is-informational">
+          <span className="note-metadata-label">Format</span>
+          <span className="note-metadata-value">
+            {getFormatDisplayName(format)}
+          </span>
+        </div>
+
+        <div className="note-metadata-row">
+          <span className="note-metadata-label">Favorite</span>
+          <span className="note-metadata-value">
+            {isFavorite ? "Yes" : "No"}
+            {onToggleFavorite && (
+              <button
+                type="button"
+                className="note-metadata-action-btn"
+                onClick={onToggleFavorite}
+                title={isFavorite ? "Remove from favorites" : "Add to favorites"}
+                aria-label={isFavorite ? "Remove from favorites" : "Add to favorites"}
+                aria-pressed={isFavorite}
+              >
+                {isFavorite ? "Unstar" : "Star"}
+              </button>
+            )}
+          </span>
+        </div>
+
+        <div className="note-metadata-row">
+          <span className="note-metadata-label">Hidden</span>
+          <span className="note-metadata-value">
+            {isHidden ? (
+              <span className="note-metadata-badge-hidden">Yes</span>
+            ) : (
+              "No"
+            )}
+            {onToggleHide && (
+              <button
+                type="button"
+                className="note-metadata-action-btn"
+                onClick={onToggleHide}
+                title={isHidden ? "Unhide note" : "Hide note"}
+                aria-label={isHidden ? "Unhide note" : "Hide note"}
+                aria-pressed={isHidden}
+              >
+                {isHidden ? "Unhide" : "Hide"}
+              </button>
+            )}
+          </span>
+        </div>
+
+        {descriptionWordCount > 0 && (
+          <div className="note-metadata-row is-informational">
+            <span className="note-metadata-label">Description</span>
+            <span className="note-metadata-value">
+              {descriptionWordCount} / {MAX_NOTE_DESCRIPTION_WORDS} words
+            </span>
+          </div>
+        )}
+
+        <div className="note-metadata-row is-informational">
+          <span className="note-metadata-label">Length</span>
+          <span className="note-metadata-value">
+            {wordCount} words, {characterCount} chars ({byteSize} bytes)
+          </span>
+        </div>
+
+        <div className="note-metadata-row is-informational">
+          <span className="note-metadata-label">Attachments</span>
+          <span className="note-metadata-value">
+            {attachmentCount > 0
+              ? `${attachmentCount} file${attachmentCount === 1 ? "" : "s"}`
+              : "None"}
+          </span>
+        </div>
+      </div>
+    </Modal>
   );
 };
 

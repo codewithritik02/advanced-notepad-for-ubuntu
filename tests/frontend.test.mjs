@@ -28740,9 +28740,12 @@ describe("Editor toolbar and note details panel layout", () => {
     assert.ok(!/transition:\s*opacity/.test(save), "opacity transition caused a ghost Save button in WebKitGTK");
   });
 
-  it("does not let flexbox collapse the Note Details panel to its 2px border", () => {
+  it("renders Note Details inside the shared Modal instead of a collapsible inline panel", () => {
+    const panelTsx = fs.readFileSync("src/features/notes/components/Editor/NoteMetadataPanel.tsx", "utf8");
     const panelCss = fs.readFileSync("src/features/notes/components/Editor/NoteMetadataPanel.css", "utf8");
-    assert.match(rule(panelCss, ".note-metadata-panel"), /flex-shrink:\s*0/);
+    assert.match(panelTsx, /<Modal\b[^>]*title="Note Details"/);
+    assert.ok(!panelCss.includes(".note-metadata-panel"), "old inline panel CSS should be removed");
+    assert.ok(!panelCss.includes(".note-metadata-toggle-btn"), "old toggle button CSS should be removed");
   });
 });
 
