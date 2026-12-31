@@ -12,6 +12,7 @@ import {
 } from "../../../../services/storage/types";
 import { importExportStorage } from "../../../../services/storage/importExport";
 import { cryptoStorage } from "../../../../services/storage/crypto";
+import { computeNotebookPath } from "../../../notebooks/utils/notebookTree";
 import { OperationSummaryModal } from "../OperationSummaryModal/OperationSummaryModal";
 import "./ImportPreviewModal.css";
 
@@ -111,6 +112,17 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
   const selectedCandidates = useMemo(
     () => candidates.filter((c) => c.selected && c.validationStatus !== "invalid"),
     [candidates]
+  );
+
+  const notebookOptions = useMemo(
+    () =>
+      notebooks
+        .map((nb) => ({
+          id: nb.id,
+          label: computeNotebookPath(nb.id, notebooks),
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" })),
+    [notebooks]
   );
 
   const canConfirm = selectedCandidates.length > 0 && !isSubmitting && !isLoading;
@@ -253,9 +265,9 @@ export const ImportPreviewModal: React.FC<ImportPreviewModalProps> = ({
                   disabled={isSubmitting}
                 >
                   <option value="">Unfiled (No notebook)</option>
-                  {notebooks.map((nb) => (
-                    <option key={nb.id} value={nb.id}>
-                      {nb.name}
+                  {notebookOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>

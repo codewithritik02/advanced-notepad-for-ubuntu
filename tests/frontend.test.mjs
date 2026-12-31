@@ -28709,4 +28709,23 @@ describe("Hidden Notes Feature & Invariants", () => {
     assert.match(backlinks, /backlink-unlink-btn/);
     assert.match(backlinks, /compactInternalLinkSnippet\(item\.labelSnippet\)/);
   });
+
+  it("invalidates explorer cache after import, removes no-op ask option, renders full notebook paths, and sets color-scheme", () => {
+    const app = read("src/app/App.tsx");
+    const confirmImportIdx = app.indexOf("const handleConfirmImport = useCallback(");
+    assert.ok(confirmImportIdx !== -1, "handleConfirmImport must exist in App.tsx");
+    const confirmImportBlock = app.slice(confirmImportIdx, confirmImportIdx + 1200);
+    assert.match(confirmImportBlock, /explorer\.invalidateAll\(\)/);
+
+    const modal = read("src/features/importExport/components/ImportPreviewModal/ImportPreviewModal.tsx");
+    assert.ok(!modal.includes('value="ask"'), "No-op ask conflict option must not be rendered");
+    assert.match(modal, /computeNotebookPath\(nb\.id,\s*notebooks\)/);
+    assert.match(modal, /role="alert"/);
+    assert.match(modal, /submitError/);
+
+    const tokens = read("src/styles/tokens.css");
+    assert.match(tokens, /color-scheme:\s*light;/);
+    const darkSchemeMatches = tokens.match(/color-scheme:\s*dark;/g) || [];
+    assert.strictEqual(darkSchemeMatches.length, 2, "Both dark theme blocks must set color-scheme: dark");
+  });
 });
