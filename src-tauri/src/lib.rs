@@ -101,6 +101,7 @@ pub fn run() {
             commands::filter_visible_note_ids,
             commands::get_note_counts,
             commands::list_notes,
+            commands::list_tree_note_items,
             commands::get_note,
             commands::create_note,
             commands::update_note,

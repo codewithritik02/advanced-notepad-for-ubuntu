@@ -98,6 +98,48 @@ pub struct ListNotesQueryOptions<'a> {
     pub include_hidden: bool,
 }
 
+/// Sort order for compact Explorer tree note listings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TreeSortOrder {
+    #[default]
+    Modified,
+    Title,
+}
+
+/// Lightweight note row for the VS Code–style Explorer tree.
+/// Intentionally excludes `content`, `preview`, and `description` so listing
+/// folders never reads or AES-GCM decrypts large bodies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeNoteItem {
+    pub id: String,
+    pub title: String,
+    pub format: String,
+    pub notebook_id: Option<String>,
+    pub is_favorite: bool,
+    pub is_pinned: bool,
+    pub is_hidden: bool,
+    pub is_deleted: bool,
+    pub modified_at: String,
+    pub deleted_at: Option<String>,
+    pub attachment_count: usize,
+}
+
+/// Filter and pagination options for `NoteRepository::list_tree_items_with_key`.
+#[derive(Debug, Clone, Default)]
+pub struct TreeNotesQueryOptions<'a> {
+    pub notebook_id: Option<&'a str>,
+    pub unfiled_only: bool,
+    pub favorites_only: bool,
+    pub tag_id: Option<&'a str>,
+    pub trashed_only: bool,
+    pub include_hidden: bool,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
+    pub sort: TreeSortOrder,
+}
+
 /// Persistent Notebook model
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notebook {

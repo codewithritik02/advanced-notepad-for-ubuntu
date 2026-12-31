@@ -3,11 +3,13 @@ import {
   CreateNoteInput,
   EmptyTrashResult,
   ListNotesOptions,
+  ListTreeNotesOptions,
   Note,
   NoteCountsDto,
   NoteMetadata,
   PermanentDeleteResult,
   TrashedNoteItem,
+  TreeNoteItem,
   UpdateNoteInput,
 } from "./types";
 import { DEFAULT_PAGE_SIZE } from "./limits";
@@ -44,6 +46,35 @@ export const notesStorage = {
       offset: offset ?? null,
       contentLimit: contentLimit ?? null,
       includeHidden,
+    });
+  },
+
+  /**
+   * Retrieves lightweight note metadata rows for the Explorer tree without
+   * reading or decrypting content, preview, or description.
+   */
+  async listTreeItems(options: ListTreeNotesOptions = {}): Promise<TreeNoteItem[]> {
+    const {
+      notebookId = null,
+      unfiledOnly = false,
+      favoritesOnly = false,
+      tagId = null,
+      trashedOnly = false,
+      includeHidden = false,
+      limit = DEFAULT_PAGE_SIZE,
+      offset = 0,
+      sort = "modified",
+    } = options;
+    return await invoke<TreeNoteItem[]>("list_tree_note_items", {
+      notebookId,
+      unfiledOnly,
+      favoritesOnly,
+      tagId,
+      trashedOnly,
+      includeHidden,
+      limit,
+      offset,
+      sort,
     });
   },
 

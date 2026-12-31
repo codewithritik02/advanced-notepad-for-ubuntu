@@ -74,6 +74,43 @@ pub fn list_notes(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // Tauri exposes these as a stable flat IPC contract.
+pub fn list_tree_note_items(
+    db: State<'_, Database>,
+    session: State<'_, CryptoSession>,
+    notebook_id: Option<String>,
+    unfiled_only: Option<bool>,
+    favorites_only: Option<bool>,
+    tag_id: Option<String>,
+    trashed_only: Option<bool>,
+    include_hidden: Option<bool>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+    sort: Option<crate::storage::models::TreeSortOrder>,
+) -> Result<Vec<crate::storage::models::TreeNoteItem>, String> {
+    let page_size = crate::storage::limits::sanitize_pagination_bounds(limit);
+    let dek = get_active_dek(&session)?;
+    db.with_reader(|conn| {
+        NoteRepository::list_tree_items_with_key(
+            conn,
+            &crate::storage::models::TreeNotesQueryOptions {
+                notebook_id: notebook_id.as_deref(),
+                unfiled_only: unfiled_only.unwrap_or(false),
+                favorites_only: favorites_only.unwrap_or(false),
+                tag_id: tag_id.as_deref(),
+                trashed_only: trashed_only.unwrap_or(false),
+                include_hidden: include_hidden.unwrap_or(false),
+                limit: Some(page_size),
+                offset: Some(offset.unwrap_or(0)),
+                sort: sort.unwrap_or_default(),
+            },
+            dek.as_ref(),
+        )
+        .map_err(|e| e.to_string())
+    })?
+}
+
+#[tauri::command]
 pub fn get_note(
     db: State<'_, Database>,
     session: State<'_, CryptoSession>,

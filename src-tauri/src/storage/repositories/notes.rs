@@ -1,7 +1,8 @@
 use crate::storage::crypto::{decrypt_string, encrypt_string, is_encrypted_string, SecretBytes};
 use crate::storage::errors::StorageError;
 use crate::storage::models::{
-    CreateNoteDto, ListNotesQueryOptions, Note, NoteCountsDto, TrashedNoteItem, UpdateNoteDto,
+    CreateNoteDto, ListNotesQueryOptions, Note, NoteCountsDto, TrashedNoteItem, TreeNoteItem,
+    TreeNotesQueryOptions, TreeSortOrder, UpdateNoteDto,
 };
 use rusqlite::{params, Connection, Row};
 
@@ -753,6 +754,166 @@ impl NoteRepository {
             }
         }
         Ok(notes)
+    }
+
+    /// Lists lightweight note metadata items for the Explorer tree without ever
+    /// selecting or AES-GCM decrypting `content`, `preview`, or `description`.
+    /// Attachment counts are loaded in a single batched query only for the returned page.
+    pub fn list_tree_items_with_key(
+        conn: &Connection,
+        options: &TreeNotesQueryOptions,
+        dek: Option<&SecretBytes>,
+    ) -> Result<Vec<TreeNoteItem>, StorageError> {
+        let mut sql = String::from(
+            "SELECT n.id, n.title, n.format, n.notebook_id, n.is_favorite, n.is_pinned,
+                    n.is_hidden, n.is_deleted, n.modified_at, n.deleted_at
+             FROM notes n",
+        );
+        let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
+
+        if let Some(tag_id) = options.tag_id {
+            sql.push_str(" INNER JOIN note_tags nt ON nt.note_id = n.id WHERE nt.tag_id = ?");
+            params_vec.push(rusqlite::types::Value::Text(tag_id.to_string()));
+            if options.trashed_only {
+                sql.push_str(" AND n.is_deleted = 1");
+            } else {
+                sql.push_str(" AND n.is_deleted = 0");
+            }
+        } else if options.trashed_only {
+            sql.push_str(" WHERE n.is_deleted = 1");
+        } else {
+            sql.push_str(" WHERE n.is_deleted = 0");
+        }
+
+        if !options.include_hidden {
+            sql.push_str(" AND n.is_hidden = 0");
+        }
+
+        if !options.trashed_only {
+            if options.favorites_only {
+                sql.push_str(" AND n.is_favorite = 1");
+            }
+            if options.unfiled_only {
+                sql.push_str(" AND n.notebook_id IS NULL");
+            } else if let Some(nb_id) = options.notebook_id {
+                sql.push_str(" AND n.notebook_id = ?");
+                params_vec.push(rusqlite::types::Value::Text(nb_id.to_string()));
+            }
+        }
+
+        // When titles are encrypted, SQL ORDER BY title would sort ciphertext.
+        // In that case only, decrypt short titles in Rust, sort, then paginate.
+        let sort_in_rust = options.sort == TreeSortOrder::Title && dek.is_some();
+
+        if !sort_in_rust {
+            match (options.trashed_only, options.sort) {
+                (true, TreeSortOrder::Modified) => {
+                    sql.push_str(" ORDER BY COALESCE(n.deleted_at, n.modified_at) DESC, n.id ASC");
+                }
+                (true, TreeSortOrder::Title) => {
+                    sql.push_str(" ORDER BY LOWER(n.title) ASC, n.id ASC");
+                }
+                (false, TreeSortOrder::Modified) => {
+                    sql.push_str(" ORDER BY n.is_pinned DESC, n.modified_at DESC, n.id ASC");
+                }
+                (false, TreeSortOrder::Title) => {
+                    sql.push_str(" ORDER BY n.is_pinned DESC, LOWER(n.title) ASC, n.id ASC");
+                }
+            }
+
+            if let Some(limit) = options.limit {
+                sql.push_str(" LIMIT ? OFFSET ?");
+                params_vec.push(rusqlite::types::Value::Integer(limit as i64));
+                params_vec.push(rusqlite::types::Value::Integer(
+                    options.offset.unwrap_or(0) as i64,
+                ));
+            }
+        }
+
+        let mut stmt = conn.prepare(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(params_vec))?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let raw_title: String = row.get(1)?;
+            let title = Self::decrypt_field_if_encrypted(&raw_title, &id, "title", dek)?;
+            let format: String = row.get(2)?;
+            let notebook_id: Option<String> = row.get(3)?;
+            let is_favorite: i64 = row.get(4)?;
+            let is_pinned: i64 = row.get(5)?;
+            let is_hidden: i64 = row.get(6)?;
+            let is_deleted: i64 = row.get(7)?;
+            let modified_at: String = row.get(8)?;
+            let deleted_at: Option<String> = row.get(9)?;
+            items.push(TreeNoteItem {
+                id,
+                title,
+                format,
+                notebook_id,
+                is_favorite: is_favorite != 0,
+                is_pinned: is_pinned != 0,
+                is_hidden: is_hidden != 0,
+                is_deleted: is_deleted != 0,
+                modified_at,
+                deleted_at,
+                attachment_count: 0,
+            });
+        }
+
+        if sort_in_rust {
+            if options.trashed_only {
+                items.sort_by(|a, b| {
+                    a.title
+                        .to_lowercase()
+                        .cmp(&b.title.to_lowercase())
+                        .then_with(|| a.id.cmp(&b.id))
+                });
+            } else {
+                items.sort_by(|a, b| {
+                    b.is_pinned
+                        .cmp(&a.is_pinned)
+                        .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                        .then_with(|| a.id.cmp(&b.id))
+                });
+            }
+            if let Some(limit) = options.limit {
+                let offset = options.offset.unwrap_or(0);
+                if offset >= items.len() {
+                    items.clear();
+                } else {
+                    let end = offset.saturating_add(limit).min(items.len());
+                    items = items.split_off(offset);
+                    items.truncate(end - offset);
+                }
+            }
+        }
+
+        // Batch-load attachment counts ONLY for the final returned page via idx_attachments_note_id.
+        if !items.is_empty() {
+            let placeholders = vec!["?"; items.len()].join(",");
+            let count_sql = format!(
+                "SELECT note_id, COUNT(1) FROM attachments WHERE note_id IN ({placeholders}) GROUP BY note_id"
+            );
+            let id_params: Vec<rusqlite::types::Value> = items
+                .iter()
+                .map(|item| rusqlite::types::Value::Text(item.id.clone()))
+                .collect();
+            let mut count_stmt = conn.prepare(&count_sql)?;
+            let mut counts_map = std::collections::HashMap::new();
+            let mut count_rows = count_stmt.query(rusqlite::params_from_iter(id_params))?;
+            while let Some(r) = count_rows.next()? {
+                let note_id: String = r.get(0)?;
+                let cnt: i64 = r.get(1)?;
+                counts_map.insert(note_id, cnt.max(0) as usize);
+            }
+            for item in &mut items {
+                if let Some(&cnt) = counts_map.get(&item.id) {
+                    item.attachment_count = cnt;
+                }
+            }
+        }
+
+        Ok(items)
     }
 
     pub fn list_filtered_with_key(

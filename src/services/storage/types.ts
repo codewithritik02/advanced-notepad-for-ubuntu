@@ -106,6 +106,38 @@ export interface ListNotesOptions {
   includeHidden?: boolean;
 }
 
+export type TreeSortOrder = "modified" | "title";
+
+/**
+ * Lightweight note row for the Explorer tree.
+ * Never includes or decrypts note content, preview, or description.
+ */
+export interface TreeNoteItem {
+  id: string;
+  title: string;
+  format: NoteFormat;
+  notebookId: string | null;
+  isFavorite: boolean;
+  isPinned: boolean;
+  isHidden: boolean;
+  isDeleted: boolean;
+  modifiedAt: string;
+  deletedAt?: string | null;
+  attachmentCount: number;
+}
+
+export interface ListTreeNotesOptions {
+  notebookId?: string | null;
+  unfiledOnly?: boolean;
+  favoritesOnly?: boolean;
+  tagId?: string | null;
+  trashedOnly?: boolean;
+  includeHidden?: boolean;
+  limit?: number;
+  offset?: number;
+  sort?: TreeSortOrder;
+}
+
 export interface CreateNoteInput {
   title?: string;
   description?: string;
