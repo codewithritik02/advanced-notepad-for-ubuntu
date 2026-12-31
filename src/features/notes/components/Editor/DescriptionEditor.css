@@ -1,0 +1,187 @@
+/* Compact rich-text Note Description editor */
+
+.description-editor {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--spacing-md);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-panel);
+  transition:
+    border-color var(--transition-fast),
+    background-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.description-editor:hover:not(.is-read-only):not(.is-focused):not(.is-error) {
+  border-color: var(--color-border-strong);
+}
+
+.description-editor.is-focused:not(.is-error) {
+  background-color: var(--color-bg-surface);
+  border-color: var(--color-accent-default);
+  box-shadow: var(--shadow-focus);
+}
+
+.description-editor.is-error {
+  border-color: var(--color-danger-default);
+}
+
+.description-editor.is-read-only {
+  border-color: var(--color-border-subtle);
+  background-color: transparent;
+}
+
+.description-editor-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  padding: 3px var(--spacing-sm);
+  border-bottom: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background-color: var(--color-bg-panel);
+  opacity: 0.78;
+  transition: opacity var(--transition-fast);
+}
+
+.description-editor:hover .description-editor-toolbar,
+.description-editor.is-focused .description-editor-toolbar,
+.description-editor.is-warning .description-editor-toolbar,
+.description-editor.is-error .description-editor-toolbar {
+  opacity: 1;
+}
+
+.description-editor-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+
+.description-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.description-tool-btn:hover {
+  background-color: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.description-tool-btn.is-active {
+  background-color: var(--color-accent-subtle);
+  color: var(--color-accent-default);
+}
+
+.description-tool-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.description-tool-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background-color: var(--color-border-default);
+}
+
+.description-editor-counter {
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.description-editor.is-warning .description-editor-counter {
+  color: var(--color-warning-default);
+  font-weight: var(--font-weight-medium);
+}
+
+.description-editor.is-error .description-editor-counter {
+  color: var(--color-danger-default);
+  font-weight: var(--font-weight-medium);
+}
+
+.description-editor-content {
+  min-height: 54px;
+  padding: var(--spacing-sm) var(--spacing-md);
+  outline: none;
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-secondary);
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.description-editor.is-focused .description-editor-content {
+  color: var(--color-text-primary);
+}
+
+.description-editor.is-error .description-editor-content {
+  color: var(--color-danger-default);
+}
+
+.description-editor-content[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.description-editor-content p,
+.description-editor-content div {
+  margin: 0;
+}
+
+.description-editor-content p + p,
+.description-editor-content div + div {
+  margin-top: 2px;
+}
+
+.description-editor-content ul,
+.description-editor-content ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.description-editor-content ul {
+  list-style-type: disc;
+}
+
+.description-editor-content ol {
+  list-style-type: decimal;
+}
+
+.description-editor-content li {
+  margin: 1px 0;
+}
+
+.description-editor-content b,
+.description-editor-content strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.description-editor-content u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.description-editor-content s,
+.description-editor-content strike,
+.description-editor-content del {
+  text-decoration: line-through;
+}

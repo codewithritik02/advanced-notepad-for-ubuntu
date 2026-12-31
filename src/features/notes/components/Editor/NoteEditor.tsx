@@ -6,10 +6,11 @@ import { AttachmentList, InsertImagePanel, useAttachments } from "../../../attac
 import type { Attachment } from "../../../../services/storage/types";
 import {
   countWords,
-  MAX_NOTE_DESCRIPTION_WORDS,
   validateNoteContent,
   validateNoteDescription,
 } from "../../../../services/storage/limits";
+import { countDescriptionWords } from "../../../../utils/descriptionHtml";
+import { DescriptionEditor } from "./DescriptionEditor";
 import { NoteMetadataPanel } from "./NoteMetadataPanel";
 import { NotePickerModal } from "../NotePicker";
 import { insertInternalLinkIntoContent, parseInternalLinks } from "../../../../utils/linkParser";
@@ -332,7 +333,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [description, setDescription] = useState("");
   const [content, setContentState] = useState("");
   const [format, setFormat] = useState<NoteFormat>("txt");
-  const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
@@ -357,9 +357,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   // Fast zero-allocation word counter for responsive performance with large notes (up to 1MB+)
   const wordCount = useMemo(() => countWords(deferredContent), [deferredContent]);
-  const descriptionWordCount = useMemo(() => countWords(description), [description]);
-  const isDescriptionOverLimit = descriptionWordCount > MAX_NOTE_DESCRIPTION_WORDS;
-  const isDescriptionNearLimit = descriptionWordCount >= 400;
+  const descriptionWordCount = useMemo(() => countDescriptionWords(description), [description]);
 
   // Outgoing internal links: debounced off the critical typing path for large notes
   const [parsedLinks, setParsedLinks] = useState(() => parseInternalLinks(content));
@@ -559,14 +557,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   useEffect(() => {
     latestDataRef.current = { title, description, content, format };
   }, [title, description, content, format]);
-
-  // Auto-grow editorial description field without inner scrollbars
-  useLayoutEffect(() => {
-    const el = descriptionRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [description, noteId, isExternal]);
 
   // Save on note switch / unmount: Preserve previous note view state and flush dirty changes
   useEffect(() => {
@@ -1014,15 +1004,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     if (noteId) scheduleAutosave(noteId);
   };
 
-  const handleDescriptionChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+  const handleDescriptionChange = useCallback((newDescription: string) => {
     if (isReadOnly || isExternal) return;
-    const newDescription = e.target.value;
     latestDataRef.current.description = newDescription;
     isDirtyRef.current = true;
     setDescription(newDescription);
     updateDirtyState(title, content, format, newDescription);
     if (noteId) scheduleAutosave(noteId);
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isReadOnly, isExternal, title, content, format, noteId, scheduleAutosave]);
 
   const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (isReadOnly) return;
@@ -2113,30 +2103,17 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             />
           </div>
 
-          {/* Note Description Field (replaces inline Updated/Created/Format strip) */}
+          {/* Note Description Field (compact rich-text editor with mini toolbar) */}
           {!isExternal && (!isReadOnly || description.length > 0) && (
-            <div
-              className={`editor-description-wrap${
-                isDescriptionOverLimit ? " is-error" : isDescriptionNearLimit ? " is-warning" : ""
-              }`}
-            >
-              <textarea
-                ref={descriptionRef}
-                className="editor-description-input selectable-text"
-                rows={1}
-                placeholder={isReadOnly ? "" : "Add a description..."}
-                value={description}
-                readOnly={isReadOnly}
-                onChange={handleDescriptionChange}
-                aria-label="Note description"
-                aria-invalid={isDescriptionOverLimit}
-              />
-              {!isReadOnly && (
-                <div className="editor-description-counter" aria-live="polite">
-                  {descriptionWordCount} / {MAX_NOTE_DESCRIPTION_WORDS} words
-                </div>
-              )}
-            </div>
+            <DescriptionEditor
+              noteId={noteId}
+              value={description}
+              wordCount={descriptionWordCount}
+              readOnly={isReadOnly}
+              placeholder={isReadOnly ? "" : "Add a description..."}
+              onChange={handleDescriptionChange}
+              onSaveShortcut={handleSave}
+            />
           )}
 
           {/* Note Tags Strip & Picker (Task 17) */}

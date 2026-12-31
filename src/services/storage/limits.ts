@@ -1,3 +1,5 @@
+import { countDescriptionWords } from "../../utils/descriptionHtml.ts";
+
 /**
  * Centralized Resource Limits & Reliability Invariants (Phase 13, Task 2)
  *
@@ -14,6 +16,9 @@ export const MAX_NOTE_TITLE_CHARS = 500;
 
 /** Maximum note description length in words: 500 words. */
 export const MAX_NOTE_DESCRIPTION_WORDS = 500;
+
+/** Maximum note description serialized size in bytes: 64 KiB. */
+export const MAX_NOTE_DESCRIPTION_BYTES = 64 * 1024;
 
 /** Maximum tag name length in characters: 100 characters. */
 export const MAX_TAG_NAME_CHARS = 100;
@@ -102,12 +107,19 @@ export function countWords(text: string): number {
 }
 
 /**
- * Validates note description word count on the frontend.
+ * Validates note description byte size and visible word count on the frontend.
+ * Ignores safe HTML formatting tags so formatting never consumes the 500-word limit.
  * Returns null if valid, or an actionable error message if invalid.
  */
 export function validateNoteDescription(description?: string | null): string | null {
   if (!description) return null;
-  const words = countWords(description);
+  if (description.length * 3 > MAX_NOTE_DESCRIPTION_BYTES) {
+    const byteLength = new TextEncoder().encode(description).length;
+    if (byteLength > MAX_NOTE_DESCRIPTION_BYTES) {
+      return `Note description exceeds the maximum allowed size of ${MAX_NOTE_DESCRIPTION_BYTES / 1024} KiB (received ${byteLength} bytes).`;
+    }
+  }
+  const words = countDescriptionWords(description);
   if (words > MAX_NOTE_DESCRIPTION_WORDS) {
     return `Note description exceeds the maximum allowed limit of ${MAX_NOTE_DESCRIPTION_WORDS} words (received ${words}).`;
   }

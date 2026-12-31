@@ -17,6 +17,10 @@ pub const MAX_NOTE_TITLE_CHARS: usize = 500;
 /// Maximum note description length in words: 500 words.
 pub const MAX_NOTE_DESCRIPTION_WORDS: usize = 500;
 
+/// Maximum note description serialized size in bytes: 64 KiB.
+/// Guards against oversized HTML tag payloads bypassing the word limit.
+pub const MAX_NOTE_DESCRIPTION_BYTES: usize = 64 * 1024;
+
 /// Maximum tag name length in Unicode characters: 100 characters.
 pub const MAX_TAG_NAME_CHARS: usize = 100;
 
@@ -100,11 +104,175 @@ pub fn count_words(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
-/// Validates note description word count against `MAX_NOTE_DESCRIPTION_WORDS`.
-/// Never truncates silently; returns an actionable error if violated.
+/// Returns true if the slice starting immediately after `<` begins a plausible HTML tag or comment.
+/// Keeps stray plain-text comparisons like `x < 5` intact instead of dropping text as a tag.
+fn is_plausible_tag_start(rest: &[u8]) -> bool {
+    match rest.first() {
+        Some(b) => b.is_ascii_alphabetic() || *b == b'/' || *b == b'!',
+        None => false,
+    }
+}
+
+/// Checks whether a lowercase tag name separates adjacent words (block/break elements).
+fn is_word_breaking_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "br" | "p" | "div" | "li" | "ul" | "ol" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+            | "blockquote" | "tr" | "hr"
+    )
+}
+
+/// Checks whether a lowercase tag name is a non-text container whose contents must be ignored.
+fn is_ignored_container(name: &str) -> bool {
+    matches!(
+        name,
+        "script" | "style" | "iframe" | "object" | "embed" | "noscript" | "template" | "svg"
+            | "math" | "head" | "meta" | "link"
+    )
+}
+
+/// Counts visible words in a note description, ignoring safe HTML formatting tags,
+/// comments, dropped containers, and `&nbsp;` entities. Matches `countDescriptionWords`
+/// in `src/features/notes/utils/descriptionHtml.ts`.
+pub fn count_description_words(html: &str) -> usize {
+    let bytes = html.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    let mut words = 0usize;
+    let mut in_word = false;
+    let mut ignored_depth = 0usize;
+    let mut ignored_tag: Option<String> = None;
+
+    while i < len {
+        let b = bytes[i];
+        if b == b'<' && is_plausible_tag_start(&bytes[i + 1..]) {
+            // HTML comment: <!-- ... -->
+            if bytes[i + 1..].starts_with(b"!--") {
+                if let Some(rel) = html[i + 4..].find("-->") {
+                    i += 4 + rel + 3;
+                } else {
+                    break;
+                }
+                continue;
+            }
+
+            // Locate closing '>' respecting quoted attribute values
+            let mut j = i + 1;
+            let mut quote: u8 = 0;
+            while j < len {
+                let cb = bytes[j];
+                if quote != 0 {
+                    if cb == quote {
+                        quote = 0;
+                    }
+                } else if cb == b'"' || cb == b'\'' {
+                    quote = cb;
+                } else if cb == b'>' {
+                    break;
+                }
+                j += 1;
+            }
+            if j >= len {
+                // Unclosed tag at EOF: treat '<' as literal text
+                if ignored_depth == 0 && !in_word {
+                    in_word = true;
+                    words += 1;
+                }
+                i += 1;
+                continue;
+            }
+
+            let raw_tag = &html[i + 1..j];
+            let trimmed = raw_tag.trim();
+            let is_closing = trimmed.starts_with('/');
+            let name_src = if is_closing {
+                trimmed[1..].trim_start()
+            } else {
+                trimmed
+            };
+            let name_end = name_src
+                .find(|c: char| c.is_ascii_whitespace() || c == '/')
+                .unwrap_or(name_src.len());
+            let tag_name = name_src[..name_end].to_ascii_lowercase();
+            let is_self_closing = trimmed.ends_with('/') || matches!(tag_name.as_str(), "br" | "hr" | "meta" | "link" | "embed");
+
+            if ignored_depth > 0 {
+                if let Some(ref target) = ignored_tag {
+                    if tag_name == *target {
+                        if is_closing {
+                            ignored_depth -= 1;
+                            if ignored_depth == 0 {
+                                ignored_tag = None;
+                            }
+                        } else if !is_self_closing {
+                            ignored_depth += 1;
+                        }
+                    }
+                }
+            } else if !is_closing && is_ignored_container(&tag_name) && !is_self_closing {
+                ignored_depth = 1;
+                ignored_tag = Some(tag_name);
+                in_word = false;
+            } else if is_word_breaking_tag(&tag_name) {
+                in_word = false;
+            }
+
+            i = j + 1;
+            continue;
+        }
+
+        if ignored_depth > 0 {
+            i += 1;
+            continue;
+        }
+
+        // Treat HTML entity references as a single unit (with &nbsp; as whitespace).
+        if b == b'&' {
+            if let Some(rel) = html[i + 1..].find(';') {
+                if rel > 0 && rel <= 10 {
+                    let entity = &html[i + 1..i + 1 + rel];
+                    let is_valid_entity = entity.bytes().all(|eb| eb.is_ascii_alphanumeric() || eb == b'#');
+                    if is_valid_entity {
+                        if entity.eq_ignore_ascii_case("nbsp") || entity == "#160" || entity.eq_ignore_ascii_case("#xa0") {
+                            in_word = false;
+                        } else if !in_word {
+                            in_word = true;
+                            words += 1;
+                        }
+                        i += 1 + rel + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        // Decode UTF-8 char cleanly for Unicode whitespace handling
+        let ch = html[i..].chars().next().unwrap();
+        if ch.is_whitespace() || ch == '\u{00a0}' {
+            in_word = false;
+        } else if !in_word {
+            in_word = true;
+            words += 1;
+        }
+        i += ch.len_utf8();
+    }
+
+    words
+}
+
+/// Validates note description byte size and word count against centralized limits.
+/// Strips safe HTML formatting tags before counting words so formatting does not
+/// consume the 500-word budget. Never truncates silently.
 pub fn validate_note_description(description: Option<&str>) -> Result<(), StorageError> {
     if let Some(d) = description {
-        let word_count = count_words(d);
+        if d.len() > MAX_NOTE_DESCRIPTION_BYTES {
+            return Err(StorageError::Validation(format!(
+                "Note description exceeds the maximum allowed size of {} KiB (received {} bytes).",
+                MAX_NOTE_DESCRIPTION_BYTES / 1024,
+                d.len()
+            )));
+        }
+        let word_count = count_description_words(d);
         if word_count > MAX_NOTE_DESCRIPTION_WORDS {
             return Err(StorageError::Validation(format!(
                 "Note description exceeds the maximum allowed limit of {MAX_NOTE_DESCRIPTION_WORDS} words (received {word_count})."
@@ -275,6 +443,40 @@ mod tests {
         assert_eq!(sanitize_pagination_bounds(Some(25)), 25);
         assert_eq!(sanitize_pagination_bounds(Some(200)), 200);
         assert_eq!(sanitize_pagination_bounds(Some(500)), MAX_PAGE_SIZE);
+    }
+
+    #[test]
+    fn test_count_description_words_ignores_html_tags_and_entities() {
+        assert_eq!(count_description_words(""), 0);
+        assert_eq!(count_description_words("<br><div><br></div><p>&nbsp;</p>"), 0);
+        assert_eq!(count_description_words("<b>hello</b> <u>world</u>"), 2);
+        assert_eq!(count_description_words("<ul><li>one</li><li>two</li><li>three</li></ul>"), 3);
+        assert_eq!(count_description_words("<div>one</div><div>two</div>"), 2);
+        assert_eq!(count_description_words("one<br>two"), 2);
+        assert_eq!(count_description_words("x < 5 and y > 2"), 7);
+        assert_eq!(count_description_words("<script>alert(1)</script>safe"), 1);
+        assert_eq!(count_description_words("<!-- comment -->visible"), 1);
+        assert_eq!(count_description_words("foo&nbsp;bar"), 2);
+        assert_eq!(count_description_words("<b>foo</b>bar"), 1);
+        assert_eq!(count_description_words("a&amp;b"), 1);
+    }
+
+    #[test]
+    fn test_validate_note_description_byte_and_word_limits() {
+        let tag_flood = "<b></b>".repeat(10_000);
+        let res = validate_note_description(Some(&tag_flood));
+        assert!(res.is_err());
+        assert!(res.unwrap_err().to_string().contains("64 KiB"));
+
+        let html_500 = (0..500)
+            .map(|i| format!("<li><b>w{i}</b></li>"))
+            .collect::<Vec<_>>()
+            .join("");
+        let wrapped = format!("<ul>{html_500}</ul>");
+        assert!(validate_note_description(Some(&wrapped)).is_ok());
+
+        let wrapped_501 = format!("<ul>{html_500}<li><u>extra</u></li></ul>");
+        assert!(validate_note_description(Some(&wrapped_501)).is_err());
     }
 
     #[test]
