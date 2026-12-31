@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { EmptyState, ErrorState, LoadingState } from "../../../components/ui";
+import { EmptyState, ErrorState, FileTypeIcon, LoadingState } from "../../../components/ui";
 import { SearchErrorBoundary } from "../../search";
 import { highlightText } from "../../search/utils";
 import type { NoteListItem, NotesListStatus } from "../../notes/types";
@@ -143,7 +143,10 @@ export const ExplorerSearchPanel: React.FC<ExplorerSearchPanelProps> = ({
                     }}
                   >
                     <span className="explorer-search-item-title">
-                      {highlightText(title, query)}
+                      <FileTypeIcon format={item.format} name={item.title} size="sm" />
+                      <span className="explorer-search-item-title-text">
+                        {highlightText(title, query)}
+                      </span>
                     </span>
                     {item.notebookPath && (
                       <span className="explorer-search-item-path">{item.notebookPath}</span>

@@ -2012,9 +2012,9 @@ export function App() {
   }, [filteredNotes, noteTagsMap, notebookPathMap]);
 
   const notesLookup = useMemo(() => {
-    const map = new Map<string, { is_favorite: boolean; notebook_id?: string | null; title?: string }>();
+    const map = new Map<string, { is_favorite: boolean; notebook_id?: string | null; title?: string; format?: string }>();
     for (const n of notes) {
-      map.set(n.id, { is_favorite: n.is_favorite, notebook_id: n.notebook_id, title: n.title });
+      map.set(n.id, { is_favorite: n.is_favorite, notebook_id: n.notebook_id, title: n.title, format: n.format });
     }
     return map;
   }, [notes]);
@@ -2055,6 +2055,7 @@ export function App() {
           if (liveNote.title !== undefined) {
             item.title = liveNote.title;
           }
+          item.format = liveNote.format;
           item.isFavorite = liveNote.is_favorite;
         }
         return item;

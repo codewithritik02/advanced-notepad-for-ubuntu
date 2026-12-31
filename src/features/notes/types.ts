@@ -76,6 +76,7 @@ export function getFormatDisplayName(format?: string | null): "Markdown" | "Plai
 export interface NoteListItem {
   id: string;
   title: string;
+  format?: NoteFormat | string;
   preview: string;
   updatedAt: string;
   isFavorite?: boolean;

@@ -26727,8 +26727,8 @@ describe("Phase 13 Task 10: Search Performance and Index Consistency", () => {
       "App.tsx handleDeleteNote must call removeResult when search is active"
     );
     assert.ok(
-      appContent.includes("map.set(n.id, { is_favorite: n.is_favorite, notebook_id: n.notebook_id, title: n.title });"),
-      "notesLookup must maintain live title and notebook_id in addition to favorite state"
+      appContent.includes("map.set(n.id, { is_favorite: n.is_favorite, notebook_id: n.notebook_id, title: n.title, format: n.format });"),
+      "notesLookup must maintain live title, notebook_id, and format in addition to favorite state"
     );
     assert.ok(
       appContent.includes("if (liveNote.title !== undefined) {\n            item.title = liveNote.title;\n          }"),

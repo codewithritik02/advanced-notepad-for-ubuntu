@@ -142,8 +142,8 @@
 }
 
 .explorer-row-icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 15px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -151,8 +151,8 @@
   color: var(--color-text-secondary);
 }
 
-.explorer-row-icon.is-md {
-  color: var(--color-accent-default);
+.explorer-row-icon.is-file {
+  width: 18px;
 }
 
 .explorer-row-icon.is-trash {

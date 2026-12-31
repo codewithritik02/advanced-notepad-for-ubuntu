@@ -1,0 +1,148 @@
+/* Distinct VS Code–style color-coded file-type icon badges */
+
+.file-type-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 15px;
+  border-radius: var(--radius-xs);
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.file-type-icon.is-sm {
+  width: 16px;
+  height: 13px;
+}
+
+/* Light theme semantic palette (high contrast & immediately scannable) */
+.file-type-icon.is-md {
+  color: #4338ca;
+  background-color: #e0e7ff;
+}
+
+.file-type-icon.is-txt {
+  color: #475569;
+  background-color: #e2e8f0;
+}
+
+.file-type-icon.is-json {
+  color: #b45309;
+  background-color: #fef3c7;
+}
+
+.file-type-icon.is-csv {
+  color: #047857;
+  background-color: #d1fae5;
+}
+
+.file-type-icon.is-config {
+  color: #6d28d9;
+  background-color: #ede9fe;
+}
+
+.file-type-icon.is-markup {
+  color: #c2410c;
+  background-color: #ffedd5;
+}
+
+.file-type-icon.is-code {
+  color: #0f766e;
+  background-color: #ccfbf1;
+}
+
+.file-type-icon.is-log {
+  color: #52525b;
+  background-color: #e4e4e7;
+}
+
+.file-type-icon.is-archive {
+  color: #7e22ce;
+  background-color: #f3e8ff;
+}
+
+/* Dark theme adjustments */
+:root[data-theme="dark"] .file-type-icon.is-md {
+  color: #a5b4fc;
+  background-color: rgba(99, 102, 241, 0.22);
+}
+
+:root[data-theme="dark"] .file-type-icon.is-txt {
+  color: #cbd5e1;
+  background-color: rgba(148, 163, 184, 0.18);
+}
+
+:root[data-theme="dark"] .file-type-icon.is-json {
+  color: #fbbf24;
+  background-color: rgba(245, 158, 11, 0.2);
+}
+
+:root[data-theme="dark"] .file-type-icon.is-csv {
+  color: #34d399;
+  background-color: rgba(16, 185, 129, 0.2);
+}
+
+:root[data-theme="dark"] .file-type-icon.is-config {
+  color: #c4b5fd;
+  background-color: rgba(139, 92, 246, 0.22);
+}
+
+:root[data-theme="dark"] .file-type-icon.is-markup {
+  color: #fb923c;
+  background-color: rgba(249, 115, 22, 0.2);
+}
+
+:root[data-theme="dark"] .file-type-icon.is-code {
+  color: #2dd4bf;
+  background-color: rgba(20, 184, 166, 0.2);
+}
+
+:root[data-theme="dark"] .file-type-icon.is-log {
+  color: #a1a1aa;
+  background-color: rgba(161, 161, 170, 0.18);
+}
+
+:root[data-theme="dark"] .file-type-icon.is-archive {
+  color: #d8b4fe;
+  background-color: rgba(168, 85, 247, 0.2);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .file-type-icon.is-md {
+    color: #a5b4fc;
+    background-color: rgba(99, 102, 241, 0.22);
+  }
+  :root:not([data-theme="light"]) .file-type-icon.is-txt {
+    color: #cbd5e1;
+    background-color: rgba(148, 163, 184, 0.18);
+  }
+  :root:not([data-theme="light"]) .file-type-icon.is-json {
+    color: #fbbf24;
+    background-color: rgba(245, 158, 11, 0.2);
+  }
+  :root:not([data-theme="light"]) .file-type-icon.is-csv {
+    color: #34d399;
+    background-color: rgba(16, 185, 129, 0.2);
+  }
+  :root:not([data-theme="light"]) .file-type-icon.is-config {
+    color: #c4b5fd;
+    background-color: rgba(139, 92, 246, 0.22);
+  }
+  :root:not([data-theme="light"]) .file-type-icon.is-markup {
+    color: #fb923c;
+    background-color: rgba(249, 115, 22, 0.2);
+  }
+  :root:not([data-theme="light"]) .file-type-icon.is-code {
+    color: #2dd4bf;
+    background-color: rgba(20, 184, 166, 0.2);
+  }
+  :root:not([data-theme="light"]) .file-type-icon.is-log {
+    color: #a1a1aa;
+    background-color: rgba(161, 161, 170, 0.18);
+  }
+  :root:not([data-theme="light"]) .file-type-icon.is-archive {
+    color: #d8b4fe;
+    background-color: rgba(168, 85, 247, 0.2);
+  }
+}
