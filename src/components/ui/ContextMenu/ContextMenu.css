@@ -1,0 +1,123 @@
+/* Shared portal-rendered ContextMenu */
+
+.app-context-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 190px;
+  max-width: 280px;
+  padding: var(--spacing-xs);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-surface-elevated);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  opacity: 0;
+  transform: scale(0.98);
+  transform-origin: top left;
+  transition:
+    opacity var(--transition-fast),
+    transform var(--transition-fast);
+  user-select: none;
+}
+
+.app-context-menu.is-ready {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.app-context-menu-header {
+  padding: 4px var(--spacing-sm) 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.app-context-menu-header-text {
+  display: block;
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-context-menu-separator {
+  height: 1px;
+  margin: var(--spacing-xs) 2px;
+  background-color: var(--color-border-subtle);
+}
+
+.app-context-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: 5px var(--spacing-sm);
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.app-context-menu-item:hover:not(:disabled),
+.app-context-menu-item.is-active:not(:disabled),
+.app-context-menu-item:focus-visible:not(:disabled) {
+  background-color: var(--color-surface-hover);
+}
+
+.app-context-menu-item.is-danger {
+  color: var(--color-danger-default);
+}
+
+.app-context-menu-item.is-danger:hover:not(:disabled),
+.app-context-menu-item.is-danger.is-active:not(:disabled),
+.app-context-menu-item.is-danger:focus-visible:not(:disabled) {
+  background-color: var(--color-danger-subtle);
+  color: var(--color-danger-hover);
+}
+
+.app-context-menu-item:disabled {
+  color: var(--color-text-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.app-context-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+}
+
+.app-context-menu-item.is-danger .app-context-menu-icon {
+  color: currentColor;
+}
+
+.app-context-menu-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-context-menu-shortcut {
+  margin-left: var(--spacing-md);
+  font-size: var(--font-size-2xs);
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
