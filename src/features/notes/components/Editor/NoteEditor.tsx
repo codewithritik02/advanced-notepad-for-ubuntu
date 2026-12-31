@@ -57,6 +57,9 @@ export interface NoteEditorProps {
   onRegisterSave?: (saveFn: (() => Promise<void>) | null) => void;
   notebookName?: string | null;
   notebookPath?: string | null;
+  /** Clickable ancestor chain (root first) shown above the note title. */
+  notebookBreadcrumb?: Array<{ id: string; name: string }>;
+  onBreadcrumbSelect?: (notebookId: string) => void;
   onMoveNote?: (note: Note) => void;
   noteTags?: Tag[];
   availableTags?: Tag[];
@@ -265,6 +268,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onRegisterSave,
   notebookName,
   notebookPath,
+  notebookBreadcrumb,
+  onBreadcrumbSelect,
   onMoveNote,
   noteTags = [],
   availableTags = [],
@@ -2087,6 +2092,27 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         onScroll={handleScroll}
       >
         <div className="editor-document">
+          {/* Clickable Notebook Breadcrumb */}
+          {!isExternal && notebookBreadcrumb && notebookBreadcrumb.length > 0 && (
+            <nav className="editor-breadcrumb" aria-label="Notebook path">
+              {notebookBreadcrumb.map((crumb, idx) => (
+                <React.Fragment key={crumb.id}>
+                  {idx > 0 && (
+                    <span className="editor-breadcrumb-sep" aria-hidden="true">›</span>
+                  )}
+                  <button
+                    type="button"
+                    className="editor-breadcrumb-btn"
+                    title={`Reveal ${crumb.name} in Explorer`}
+                    onClick={() => onBreadcrumbSelect?.(crumb.id)}
+                  >
+                    {crumb.name}
+                  </button>
+                </React.Fragment>
+              ))}
+            </nav>
+          )}
+
           {/* Note Title Input */}
           <div className="editor-title-wrap">
             <input
