@@ -323,23 +323,59 @@
   color: var(--color-text-muted);
 }
 
-.editor-meta-strip {
+.editor-description-wrap {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--spacing-sm);
+}
+
+.editor-description-input {
+  width: 100%;
+  resize: none;
+  overflow: hidden;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 2px 0;
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.editor-description-input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.editor-description-counter {
   font-size: var(--font-size-2xs);
   color: var(--color-text-muted);
-  margin-bottom: var(--spacing-base);
+  text-align: right;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+  pointer-events: none;
+  user-select: none;
 }
 
-.meta-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.editor-description-wrap:focus-within .editor-description-counter,
+.editor-description-wrap.is-warning .editor-description-counter,
+.editor-description-wrap.is-error .editor-description-counter {
+  opacity: 1;
 }
 
-.meta-label {
+.editor-description-wrap.is-warning .editor-description-counter {
+  color: var(--color-warning-default);
+}
+
+.editor-description-wrap.is-error .editor-description-counter {
+  color: var(--color-danger-default);
   font-weight: var(--font-weight-medium);
+}
+
+.editor-description-wrap.is-error .editor-description-input {
+  color: var(--color-danger-default);
 }
 
 .editor-body-divider {

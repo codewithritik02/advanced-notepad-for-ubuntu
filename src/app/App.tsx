@@ -886,7 +886,13 @@ export function App() {
 
   // Persistent note update
   const handleSaveNote = useCallback(
-    async (id: string, title: string, content: string, format?: NoteFormat) => {
+    async (
+      id: string,
+      title: string,
+      content: string,
+      format?: NoteFormat,
+      description?: string
+    ) => {
       // Do not allow ordinary active-note editing controls to silently mutate trashed notes (Task 12, Task 19)
       if (activeNavId === "trash") {
         return;
@@ -898,6 +904,7 @@ export function App() {
         }
         const updated = await storageService.notes.update(id, {
           title,
+          description: description !== undefined ? description : existing?.description,
           content,
           format: format || (existing?.format as NoteFormat) || "txt",
         });

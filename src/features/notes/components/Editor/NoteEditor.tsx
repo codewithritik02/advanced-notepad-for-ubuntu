@@ -1,10 +1,15 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useDeferredValue } from "react";
-import { Note, NoteFormat, EditorStatus, getFormatDisplayName } from "../../types";
+import { Note, NoteFormat, EditorStatus } from "../../types";
 import { storageService, Tag } from "../../../../services/storage";
 import { TagPicker } from "../../../tags";
 import { AttachmentList, InsertImagePanel, useAttachments } from "../../../attachments";
 import type { Attachment } from "../../../../services/storage/types";
-import { countWords, validateNoteContent } from "../../../../services/storage/limits";
+import {
+  countWords,
+  MAX_NOTE_DESCRIPTION_WORDS,
+  validateNoteContent,
+  validateNoteDescription,
+} from "../../../../services/storage/limits";
 import { NoteMetadataPanel } from "./NoteMetadataPanel";
 import { NotePickerModal } from "../NotePicker";
 import { insertInternalLinkIntoContent, parseInternalLinks } from "../../../../utils/linkParser";
@@ -39,7 +44,13 @@ export interface NoteEditorProps {
   noteId: string | null;
   /** Show the overview strip (minimap) beside long notes. Defaults to on. */
   showMinimap?: boolean;
-  onSaveNote?: (id: string, title: string, content: string, format?: NoteFormat) => Promise<void> | void;
+  onSaveNote?: (
+    id: string,
+    title: string,
+    content: string,
+    format?: NoteFormat,
+    description?: string
+  ) => Promise<void> | void;
   onNoteUpdated?: (updatedNote: Note) => void;
   onHiddenChanged?: (updatedNote: Note) => void;
   onRegisterSave?: (saveFn: (() => Promise<void>) | null) => void;
@@ -318,8 +329,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   // In-memory editing state
   const [title, setTitleState] = useState("");
+  const [description, setDescription] = useState("");
   const [content, setContentState] = useState("");
   const [format, setFormat] = useState<NoteFormat>("txt");
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
@@ -344,6 +357,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   // Fast zero-allocation word counter for responsive performance with large notes (up to 1MB+)
   const wordCount = useMemo(() => countWords(deferredContent), [deferredContent]);
+  const descriptionWordCount = useMemo(() => countWords(description), [description]);
+  const isDescriptionOverLimit = descriptionWordCount > MAX_NOTE_DESCRIPTION_WORDS;
+  const isDescriptionNearLimit = descriptionWordCount >= 400;
 
   // Outgoing internal links: debounced off the critical typing path for large notes
   const [parsedLinks, setParsedLinks] = useState(() => parseInternalLinks(content));
@@ -432,13 +448,20 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       }
 
       setLoadedNote(note);
+      const loadedDescription = note.description ?? "";
       titleHistory.current.reset(note.title);
       contentHistory.current.reset(note.content);
       setTitleState(note.title);
+      setDescription(loadedDescription);
       setContentState(note.content);
       const resolvedFormat: NoteFormat = (note.format as NoteFormat) === "md" ? "md" : "txt";
       setFormat(resolvedFormat);
-      latestDataRef.current = { title: note.title, content: note.content, format: resolvedFormat };
+      latestDataRef.current = {
+        title: note.title,
+        description: loadedDescription,
+        content: note.content,
+        format: resolvedFormat,
+      };
       isDirtyRef.current = false;
       setIsDirty(false);
       setEditorStatus("saved");
@@ -495,8 +518,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       setLoadErrorState(null);
       setSaveError(null);
       setTitleState("");
+      setDescription("");
       setContentState("");
-      latestDataRef.current = { title: "", content: "", format: "txt" };
+      latestDataRef.current = { title: "", description: "", content: "", format: "txt" };
       isDirtyRef.current = false;
       setIsDirty(false);
       return;
@@ -511,7 +535,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSavingRef = useRef(false);
   const inFlightSavePromiseRef = useRef<Promise<void> | null>(null);
-  const latestDataRef = useRef({ title: "", content: "", format: "txt" as NoteFormat });
+  const latestDataRef = useRef({
+    title: "",
+    description: "",
+    content: "",
+    format: "txt" as NoteFormat,
+  });
   const prevNoteIdRef = useRef<string | null>(null);
   const isDirtyRef = useRef(false);
   const closeInProgressRef = useRef(false);
@@ -528,8 +557,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   // Keep latestDataRef current with latest user edits
   useEffect(() => {
-    latestDataRef.current = { title, content, format };
-  }, [title, content, format]);
+    latestDataRef.current = { title, description, content, format };
+  }, [title, description, content, format]);
+
+  // Auto-grow editorial description field without inner scrollbars
+  useLayoutEffect(() => {
+    const el = descriptionRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [description, noteId, isExternal]);
 
   // Save on note switch / unmount: Preserve previous note view state and flush dirty changes
   useEffect(() => {
@@ -551,21 +588,27 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         }
 
         const dataToFlush = { ...latestDataRef.current };
-        const titleToFlush = dataToFlush.title.trim() ? dataToFlush.title : "Untitled Note";
+        if (
+          !validateNoteContent(dataToFlush.content) &&
+          !validateNoteDescription(dataToFlush.description)
+        ) {
+          const titleToFlush = dataToFlush.title.trim() ? dataToFlush.title : "Untitled Note";
 
-        // Flush save to SQLite immediately
-        storageService.notes
-          .update(previousId, {
-            title: titleToFlush,
-            content: dataToFlush.content,
-            format: dataToFlush.format,
-          })
-          .then((updated) => {
-            onNoteUpdated?.(updated);
-          })
-          .catch((err) => {
-            logger.error("Failed to flush note changes on note switch", err, { noteId: previousId });
-          });
+          // Flush save to SQLite immediately
+          storageService.notes
+            .update(previousId, {
+              title: titleToFlush,
+              description: dataToFlush.description,
+              content: dataToFlush.content,
+              format: dataToFlush.format,
+            })
+            .then((updated) => {
+              onNoteUpdated?.(updated);
+            })
+            .catch((err) => {
+              logger.error("Failed to flush note changes on note switch", err, { noteId: previousId });
+            });
+        }
       }
     }
 
@@ -628,10 +671,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   debounceTimerRef.current = null;
                 }
                 const data = { ...latestDataRef.current };
+                const descError = validateNoteDescription(data.description);
+                if (descError) throw new NoteTooLargeError(descError);
                 const sizeError = validateNoteContent(data.content);
                 if (sizeError) throw new NoteTooLargeError(sizeError);
                 const updated = await storageService.notes.update(noteId, {
                   title: data.title.trim() ? data.title : "Untitled Note",
+                  description: data.description,
                   content: data.content,
                   format: data.format,
                 });
@@ -681,12 +727,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       // Flush uncommitted dirty edits on component unmount
       if (!closeInProgressRef.current && !isReadOnly && isDirtyRef.current && noteId) {
         const dataToFlush = { ...latestDataRef.current };
-        if (!validateNoteContent(dataToFlush.content)) {
+        if (
+          !validateNoteContent(dataToFlush.content) &&
+          !validateNoteDescription(dataToFlush.description)
+        ) {
           isDirtyRef.current = false;
           const titleToFlush = dataToFlush.title.trim() ? dataToFlush.title : "Untitled Note";
           storageService.notes
             .update(noteId, {
               title: titleToFlush,
+              description: dataToFlush.description,
               content: dataToFlush.content,
               format: dataToFlush.format,
             })
@@ -752,7 +802,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     async (
       targetNoteId: string,
       rev: number,
-      snapshotData?: { title: string; content: string; format: NoteFormat }
+      snapshotData?: {
+        title: string;
+        description: string;
+        content: string;
+        format: NoteFormat;
+      }
     ) => {
       if (isSavingRef.current || isReadOnly) return;
       isSavingRef.current = true;
@@ -766,17 +821,26 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       const persistedTitle = dataToSave.title.trim() ? dataToSave.title : "Untitled Note";
 
       try {
-        // Over the size limit the backend would reject it anyway; say so instead of a vague failure.
+        // Over the size/word limits the backend would reject it anyway; say so instead of a vague failure.
+        const descError = validateNoteDescription(dataToSave.description);
+        if (descError) throw new NoteTooLargeError(descError);
         const sizeError = validateNoteContent(dataToSave.content);
         if (sizeError) throw new NoteTooLargeError(sizeError);
         let updated: Note;
         if (onSaveNote) {
-          await onSaveNote(targetNoteId, persistedTitle, dataToSave.content, dataToSave.format);
+          await onSaveNote(
+            targetNoteId,
+            persistedTitle,
+            dataToSave.content,
+            dataToSave.format,
+            dataToSave.description
+          );
           const refreshed = await storageService.notes.get(targetNoteId);
           updated = refreshed || {
             ...(loadedNote as Note),
             id: targetNoteId,
             title: persistedTitle,
+            description: dataToSave.description,
             content: dataToSave.content,
             format: dataToSave.format,
             modified_at: new Date().toISOString(),
@@ -784,6 +848,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         } else {
           updated = await storageService.notes.update(targetNoteId, {
             title: persistedTitle,
+            description: dataToSave.description,
             content: dataToSave.content,
             format: dataToSave.format,
           });
@@ -872,13 +937,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const updateDirtyState = (
     newTitle: string,
     newContent: string,
-    newFormat: NoteFormat
+    newFormat: NoteFormat,
+    newDescription = latestDataRef.current.description
   ) => {
     if (!loadedNote) return;
     // An in-flight write may still replace the saved baseline, even if undo returns to it.
     const hasChanged =
       isSavingRef.current ||
       newTitle !== loadedNote.title ||
+      newDescription !== (loadedNote.description ?? "") ||
       newFormat !== ((loadedNote.format as NoteFormat) === "md" ? "md" : "txt") ||
       newContent.length !== loadedNote.content.length ||
       newContent !== loadedNote.content;
@@ -944,6 +1011,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     isDirtyRef.current = true;
     setTitle(newTitle);
     updateDirtyState(newTitle, content, format);
+    if (noteId) scheduleAutosave(noteId);
+  };
+
+  const handleDescriptionChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    if (isReadOnly || isExternal) return;
+    const newDescription = e.target.value;
+    latestDataRef.current.description = newDescription;
+    isDirtyRef.current = true;
+    setDescription(newDescription);
+    updateDirtyState(title, content, format, newDescription);
     if (noteId) scheduleAutosave(noteId);
   };
 
@@ -1579,38 +1656,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     await onDeleteNote(loadedNote.id);
   }, [isReadOnly, loadedNote, onDeleteNote, handleSave]);
 
-  // Hooks must run on every render, so these stay above the early returns below
-  // (a hook after a conditional return crashes React with error #300/#310 when the
-  // editor switches between its empty, loading, error and loaded states).
-  const updatedDisplay = useMemo(() => {
-    if (!loadedNote?.modified_at) return "Just now";
-    try {
-      const date = new Date(loadedNote.modified_at);
-      if (isNaN(date.getTime())) return "Just now";
-      return date.toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      return "Just now";
-    }
-  }, [loadedNote?.modified_at]);
-
-  const createdDisplay = useMemo(() => {
-    if (!loadedNote?.created_at) return null;
-    try {
-      const date = new Date(loadedNote.created_at);
-      if (isNaN(date.getTime())) return null;
-      return date.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-    } catch {
-      return null;
-    }
-  }, [loadedNote?.created_at]);
-
   // 1. Empty State
   if (!noteId) {
     return (
@@ -2067,21 +2112,31 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             />
           </div>
 
-          {/* Note Metadata Strip */}
-          <div className="editor-meta-strip">
-            <span className="meta-item">
-              <span className="meta-label">Updated:</span> {updatedDisplay}
-            </span>
-            {createdDisplay && (
-              <span className="meta-item">
-                <span className="meta-label">Created:</span> {createdDisplay}
-              </span>
-            )}
-            <span className="meta-item">
-              <span className="meta-label">Format:</span>{" "}
-              {getFormatDisplayName(format)}
-            </span>
-          </div>
+          {/* Note Description Field (replaces inline Updated/Created/Format strip) */}
+          {!isExternal && (!isReadOnly || description.length > 0) && (
+            <div
+              className={`editor-description-wrap${
+                isDescriptionOverLimit ? " is-error" : isDescriptionNearLimit ? " is-warning" : ""
+              }`}
+            >
+              <textarea
+                ref={descriptionRef}
+                className="editor-description-input selectable-text"
+                rows={1}
+                placeholder={isReadOnly ? "" : "Add a description..."}
+                value={description}
+                readOnly={isReadOnly}
+                onChange={handleDescriptionChange}
+                aria-label="Note description"
+                aria-invalid={isDescriptionOverLimit}
+              />
+              {!isReadOnly && (
+                <div className="editor-description-counter" aria-live="polite">
+                  {descriptionWordCount} / {MAX_NOTE_DESCRIPTION_WORDS} words
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Note Tags Strip & Picker (Task 17) */}
           {!isExternal && (
