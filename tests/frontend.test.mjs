@@ -11,7 +11,11 @@ import { fileURLToPath } from "node:url";
 function readRustSource(target) {
   const filePath = target instanceof URL ? fileURLToPath(target) : String(target);
   const normalized = filePath.replace(/\\/g, "/");
-  if (normalized.endsWith("src-tauri/src/commands/storage.rs") && !fs.existsSync(filePath)) {
+  if (
+    (normalized.endsWith("src-tauri/src/commands/storage.rs") ||
+      normalized.endsWith("src-tauri/src/storage/services/import_export.rs")) &&
+    !fs.existsSync(filePath)
+  ) {
     const dir = filePath.slice(0, -3);
     return fs
       .readdirSync(dir)
